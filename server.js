@@ -854,6 +854,7 @@ function apiUpdateSettings(ctx) {
   if (b.heroSub !== undefined) s.heroSub = str(b.heroSub, 300, 'نص الهيرو');
   if (b.heroCta !== undefined) s.heroCta = str(b.heroCta, 40, 'زر الهيرو');
   if (b.whatsapp !== undefined) s.whatsapp = normalizePhone(b.whatsapp).slice(0, 15);
+  if (b.countryCode !== undefined) s.countryCode = normalizePhone(b.countryCode).slice(0, 4);
   if (b.phone !== undefined) s.phone = str(b.phone, 40, 'الهاتف');
   if (b.email !== undefined) s.email = str(b.email, 120, 'الإيميل');
   if (b.address !== undefined) s.address = str(b.address, 200, 'العنوان');

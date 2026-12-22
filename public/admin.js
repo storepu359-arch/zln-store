@@ -36,6 +36,25 @@ const TITLES = {
 
 /* -------------------------------- helpers -------------------------------- */
 
+/**
+ * Build a wa.me link from a phone number and the store's dialing code.
+ * Buyers type numbers the way their country writes them, so a local number
+ * needs the store's country code; without one we refuse to guess rather than
+ * build a link to the wrong person.
+ */
+function waLink(phone, countryCode) {
+  const raw = String(phone || '').trim();
+  const cc = String(countryCode || '').replace(/\D/g, '').slice(0, 4);
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (raw.startsWith('+')) return digits;
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (!cc) return '';
+  if (digits.startsWith('0')) return cc + digits.slice(1);
+  if (digits.length <= 11) return cc + digits;
+  return digits;
+}
+
 function esc(value) {
   return String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -289,7 +308,12 @@ function openOrder(id) {
     </div>
     <div class="detail-grid">
       <div class="detail-item"><div class="k">العميل</div><div class="v">${esc(order.customerName)}</div></div>
-      <div class="detail-item"><div class="k">الموبايل</div><div class="v"><a href="https://wa.me/${esc(String(order.phone).replace(/^0/, '20'))}" target="_blank" rel="noopener">${esc(order.phone)} ↗</a></div></div>
+      <div class="detail-item"><div class="k">الموبايل</div><div class="v">${(() => {
+        const link = waLink(order.phone, S.settings.countryCode);
+        return link
+          ? `<a href="https://wa.me/${esc(link)}" target="_blank" rel="noopener">${esc(order.phone)} ↗</a>`
+          : `<span>${esc(order.phone)}</span>`;
+      })()}</div></div>
       <div class="detail-item"><div class="k">الإيميل</div><div class="v">${esc(order.email || '—')}</div></div>
       <div class="detail-item"><div class="k">العنوان</div><div class="v">${esc(order.address || '—')}</div></div>
       <div class="detail-item"><div class="k">طريقة الدفع</div><div class="v">${esc(order.paymentMethodName || '—')}</div></div>
@@ -627,7 +651,8 @@ function renderSettings() {
       <div class="panel-card">
         <h2>التواصل</h2>
         <div class="form-grid">
-          <label class="field"><span>رقم واتساب (بصيغة دولية بدون +)</span><input name="whatsapp" maxlength="15" value="${esc(s.whatsapp)}" placeholder="201275027505"></label>
+          <label class="field"><span>رقم واتساب (بصيغة دولية بدون +)</span><input name="whatsapp" maxlength="15" value="${esc(s.whatsapp)}" placeholder="971501234567"></label>
+          <label class="field"><span>كود الدولة لأرقام العملاء (مثال 971)</span><input name="countryCode" maxlength="4" inputmode="numeric" value="${esc(s.countryCode || '')}" placeholder="اختياري"></label>
           <label class="field"><span>رقم الهاتف المعروض</span><input name="phone" maxlength="40" value="${esc(s.phone)}"></label>
           <label class="field"><span>الإيميل</span><input name="email" type="email" maxlength="120" value="${esc(s.email)}"></label>
           <label class="field"><span>العنوان</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>
@@ -664,6 +689,7 @@ async function saveSettings(form) {
     heroTitle: fd.get('heroTitle'),
     heroSub: fd.get('heroSub'),
     whatsapp: fd.get('whatsapp'),
+    countryCode: fd.get('countryCode'),
     phone: fd.get('phone'),
     email: fd.get('email'),
     address: fd.get('address'),
