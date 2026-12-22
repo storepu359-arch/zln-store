@@ -175,7 +175,7 @@ async function savePublicImage(dataUrl) {
 async function saveProofImage(dataUrl) {
   const { ext, buffer } = decodeDataUrl(dataUrl);
   const mime = Object.keys(IMAGE_TYPES).find((k) => IMAGE_TYPES[k] === ext) || 'image/jpeg';
-  const id = await files.put(buffer, mime);
+  const id = await files.put(buffer, mime, 'private');
   return 'file:' + id;
 }
 
@@ -900,8 +900,21 @@ function serveFile(res, filePath, { cache = false } = {}) {
   });
 }
 
+/** Payment proofs live in the same store but are never served from the public
+ *  /files/ route, even to someone who guesses or is given their id. */
+function isPrivateImage(id) {
+  if (files.isPrivateId(id)) return true;
+  const state = db.getState();
+  return (state.orders || []).some((order) => order.proof === 'file:' + id);
+}
+
 async function serveStoredImage(res, id) {
   let image = null;
+  if (isPrivateImage(id)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('الصورة مش موجودة');
+    return;
+  }
   try {
     image = await files.get(id);
   } catch (err) {
@@ -940,7 +953,7 @@ async function migrateDiskImages() {
       const buffer = fs.readFileSync(file);
       const ext = path.extname(file).toLowerCase();
       const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
-      const id = await files.put(buffer, mime);
+      const id = await files.put(buffer, mime, 'private');
       order.proof = 'file:' + id;
       changed = true;
     } catch (err) {

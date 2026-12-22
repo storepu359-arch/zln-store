@@ -138,6 +138,20 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   ok('proof loads for an authorized admin', proofAdmin.status === 200 && /image\//.test(proofAdmin.type), { status: proofAdmin.status, type: proofAdmin.type });
   const proofWrongRoute = await call(adminOrderRow.proofUrl.replace('/api/admin/proofs/', '/uploads/'));
   ok('proof is not reachable through the public upload path', proofWrongRoute.status === 404, proofWrongRoute.status);
+  // The proof image itself must not be fetchable from the public image route,
+  // even by someone who knows its id.
+  await new Promise((r) => setTimeout(r, 300));
+  let proofId = '';
+  try {
+    const raw = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'data', 'store.json'), 'utf8'));
+    const stored = (raw.orders || []).find((o) => o.code === order.code);
+    proofId = String((stored && stored.proof) || '').replace(/^file:/, '');
+  } catch (err) { /* local state file not readable: the id check below is skipped */ }
+  if (proofId) {
+    ok('proof image gets a private id', proofId.startsWith('g_'), proofId);
+    const proofDirect = await call('/files/' + proofId);
+    ok('proof image is not served from the public image route', proofDirect.status === 404, proofDirect.status);
+  }
 
   console.log('\n== order management ==');
   const confirm = await call(`/api/admin/orders/${adminOrderRow.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'confirmed', statusNote: 'تم استلام التحويل' }) }, cookie);
