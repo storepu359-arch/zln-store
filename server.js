@@ -1629,6 +1629,7 @@ setInterval(auth.pruneSessions, 30 * 60 * 1000).unref();
 
 db.init()
   .then(() => migrateDiskImages())
+  .then(() => auth.initSessions())
   .then(async () => {
     if (telegram.configured() && process.env.PUBLIC_BASE_URL) {
       const url = `${String(process.env.PUBLIC_BASE_URL).replace(/\/+$/, '')}/api/telegram/webhook`;
