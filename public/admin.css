@@ -434,3 +434,25 @@ table.data tr:hover td { background: rgba(255, 255, 255, 0.02); }
 .setup-list li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; }
 .setup-list li > div { flex: 1; }
 .setup-dot { color: var(--gold); font-size: 18px; line-height: 1; }
+
+/* ---------------------------- telegram alerts ---------------------------- */
+.tg-state {
+  margin: 12px 0;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+}
+.tg-state.ok { border-color: rgba(42, 171, 238, 0.45); background: rgba(42, 171, 238, 0.1); }
+.tg-state.warn { border-color: rgba(240, 178, 60, 0.45); background: rgba(240, 178, 60, 0.08); }
+.tg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.tg-steps { margin: 0; padding-inline-start: 20px; color: var(--muted); font-size: 12.5px; line-height: 1.9; }
+.tg-steps code, .tg-state code {
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+  direction: ltr;
+  display: inline-block;
+}

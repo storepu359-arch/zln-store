@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const db = require('./lib/db');
 const auth = require('./lib/auth');
 const files = require('./lib/files');
+const telegram = require('./lib/telegram');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -126,8 +127,36 @@ function normalizePhone(value) {
   return String(value || '').replace(/[^\d]/g, '');
 }
 
+/** Settings that are safe to hand to the storefront. The owner's Telegram chat
+ *  id and the bot's link state stay server-side. */
 function publicSettings(settings) {
-  return { ...settings };
+  const {
+    telegramChatId, telegramChatLabel, telegramLinkedAt,
+    ...rest
+  } = settings;
+  return rest;
+}
+
+function baseUrl(req) {
+  const env = String(process.env.PUBLIC_BASE_URL || '').replace(/\/+$/, '');
+  if (env) return env;
+  const proto = String((req.headers && req.headers['x-forwarded-proto']) || 'https').split(',')[0].trim();
+  const host = (req.headers && req.headers.host) || 'localhost:3000';
+  return `${proto}://${host}`;
+}
+
+function normalizeTelegram(value) {
+  let v = String(value == null ? '' : value).trim();
+  if (!v) return '';
+  v = v
+    .replace(/^https?:\/\//i, '')
+    .replace(/^(t\.me|telegram\.me)\//i, '')
+    .replace(/^@/, '')
+    .replace(/\/+$/, '');
+  if (!/^[A-Za-z0-9_]{4,32}$/.test(v) && !/^\+?\d{6,15}$/.test(v)) {
+    throw bad('اسم تليجرام غير صحيح (مثال: zlnstore أو +9715…)');
+  }
+  return v;
 }
 
 function slugify(value) {
@@ -333,6 +362,133 @@ function apiBuyerMe(ctx) {
   return { customer: customerPublic(customer), orders };
 }
 
+/* ---------------------------- telegram alerts ---------------------- */
+
+function money(state, amount) {
+  const s = state.settings || {};
+  const symbol = String(s.currency || '').trim();
+  const n = Number(amount) || 0;
+  const text = n.toLocaleString('en-US');
+  if (!symbol) return text;
+  return s.currencyPosition === 'after' ? `${text} ${symbol}` : `${symbol}${text}`;
+}
+
+function orderAlertText(order, req) {
+  const state = db.getState();
+  const lines = order.items.map((item) => `• ${telegram.escapeHtml(item.name)} × ${item.qty} — ${telegram.escapeHtml(money(state, item.price * item.qty))}`);
+  const link = `${baseUrl(req)}/admin#order=${encodeURIComponent(order.id)}`;
+  return [
+    `🛒 <b>طلب جديد</b> — <code>${telegram.escapeHtml(order.code)}</code>`,
+    '',
+    `👤 ${telegram.escapeHtml(order.customerName)}`,
+    `📱 ${telegram.escapeHtml(order.phone)}`,
+    order.email ? `✉️ ${telegram.escapeHtml(order.email)}` : '',
+    '',
+    ...lines,
+    '',
+    `💰 الإجمالي: <b>${telegram.escapeHtml(money(state, order.total))}</b>`,
+    order.paymentMethodName ? `💳 ${telegram.escapeHtml(order.paymentMethodName)}` : '',
+    '',
+    `<a href="${telegram.escapeHtml(link)}">افتح الطلب في لوحة التحكم</a>`,
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Fire-and-forget: a failed alert must never fail the buyer's order. */
+function notifyOwnerOfOrder(order, req) {
+  if (!telegram.configured()) return;
+  const chatId = db.getState().settings.telegramChatId;
+  if (!chatId) return;
+  telegram.sendMessage(chatId, orderAlertText(order, req)).catch((err) => {
+    console.error('telegram alert failed:', err.message);
+  });
+}
+
+/** Telegram calls this when the owner presses Start (or sends anything). */
+async function apiTelegramWebhook(ctx) {
+  // Nothing can be linked while the bot token is missing: otherwise anyone could
+  // post a chat id and redirect the owner's order alerts.
+  if (!telegram.configured()) return { ok: true };
+  const got = String(ctx.req.headers['x-telegram-bot-api-secret-token'] || '');
+  if (got !== telegram.webhookSecret()) throw new HttpError(401, 'unauthorized');
+  const message = ctx.body && ctx.body.message;
+  if (!message || !message.chat || !message.chat.id) return { ok: true };
+
+  const state = db.getState();
+  const chatId = String(message.chat.id);
+  const text = String(message.text || '').trim();
+  const label = [
+    message.chat.username ? '@' + message.chat.username : '',
+    message.chat.first_name || message.chat.title || '',
+  ].filter(Boolean).join(' — ');
+
+  if (text === '/start' || text.startsWith('/start ')) {
+    state.settings.telegramChatId = chatId;
+    state.settings.telegramChatLabel = label;
+    state.settings.telegramLinkedAt = db.nowIso();
+    db.save();
+    // Reply without holding Telegram's webhook open: a slow API call must not
+    // delay the 200 that Telegram expects.
+    telegram
+      .sendMessage(chatId, `تم الربط ✅\nهيوصلك هنا إشعار بكل طلب جديد على ${telegram.escapeHtml(state.settings.siteName || 'المتجر')}.`)
+      .catch((err) => console.error('telegram reply failed:', err.message));
+    return { ok: true };
+  }
+
+  if (String(state.settings.telegramChatId || '') !== chatId) {
+    telegram
+      .sendMessage(chatId, 'ابعت /start عشان نربط الشات ده بإشعارات المتجر.')
+      .catch((err) => console.error('telegram reply failed:', err.message));
+  }
+  return { ok: true };
+}
+
+async function apiTelegramStatus(ctx) {
+  const s = db.getState().settings;
+  let info = null;
+  if (telegram.configured()) {
+    const res = await telegram.getWebhookInfo();
+    info = res && res.ok ? res.result : { error: res && res.description };
+  }
+  return {
+    tokenConfigured: telegram.configured(),
+    linked: Boolean(s.telegramChatId),
+    chatLabel: s.telegramChatLabel || '',
+    linkedAt: s.telegramLinkedAt || '',
+    webhook: info,
+  };
+}
+
+async function apiTelegramConnect(ctx) {
+  if (!telegram.configured()) {
+    throw bad('التوكن مش متسجل على السيرفر. ضيف TELEGRAM_BOT_TOKEN في متغيرات البيئة على Render الأول.');
+  }
+  const url = `${baseUrl(ctx.req)}/api/telegram/webhook`;
+  const res = await telegram.setWebhook(url);
+  if (!res.ok) throw bad('تليجرام رفض الويبهوك: ' + (res.description || 'خطأ غير معروف'));
+  const info = await telegram.getWebhookInfo();
+  return { ok: true, webhookUrl: url, info: (info && info.result) || null };
+}
+
+async function apiTelegramTest(ctx) {
+  const s = db.getState().settings;
+  if (!s.telegramChatId) throw bad('الشات مش مربوط. افتح البوت وابعت /start الأول');
+  const res = await telegram.sendMessage(
+    s.telegramChatId,
+    `✅ رسالة تجريبية من ${telegram.escapeHtml(s.siteName || 'المتجر')} — الإشعارات شغالة.`
+  );
+  if (!res.ok) throw bad('تليجرام رفض الرسالة: ' + (res.description || 'خطأ غير معروف'));
+  return { ok: true };
+}
+
+function apiTelegramUnlink(ctx) {
+  const s = db.getState().settings;
+  s.telegramChatId = '';
+  s.telegramChatLabel = '';
+  s.telegramLinkedAt = '';
+  db.save();
+  return { ok: true };
+}
+
 /* ------------------------------------------------------------------ */
 /* Admin bootstrap                                                     */
 /* ------------------------------------------------------------------ */
@@ -464,6 +620,7 @@ async function apiCreateOrder(ctx) {
 
   state.orders.unshift(order);
   db.save();
+  notifyOwnerOfOrder(order, ctx.req);
 
   return {
     order: {
@@ -855,6 +1012,7 @@ function apiUpdateSettings(ctx) {
   if (b.heroCta !== undefined) s.heroCta = str(b.heroCta, 40, 'زر الهيرو');
   if (b.whatsapp !== undefined) s.whatsapp = normalizePhone(b.whatsapp).slice(0, 15);
   if (b.countryCode !== undefined) s.countryCode = normalizePhone(b.countryCode).slice(0, 4);
+  if (b.telegram !== undefined) s.telegram = normalizeTelegram(b.telegram);
   if (b.phone !== undefined) s.phone = str(b.phone, 40, 'الهاتف');
   if (b.email !== undefined) s.email = str(b.email, 120, 'الإيميل');
   if (b.address !== undefined) s.address = str(b.address, 200, 'العنوان');
@@ -977,6 +1135,11 @@ const routes = [
   { method: 'POST', path: '/api/auth/login', handler: apiBuyerLogin },
   { method: 'POST', path: '/api/auth/logout', handler: apiBuyerLogout },
   { method: 'GET', path: '/api/auth/me', handler: apiBuyerMe },
+  { method: 'POST', path: '/api/telegram/webhook', handler: apiTelegramWebhook },
+  { method: 'GET', path: '/api/admin/telegram/status', handler: apiTelegramStatus, admin: true },
+  { method: 'POST', path: '/api/admin/telegram/connect', handler: apiTelegramConnect, admin: true },
+  { method: 'POST', path: '/api/admin/telegram/test', handler: apiTelegramTest, admin: true },
+  { method: 'DELETE', path: '/api/admin/telegram/link', handler: apiTelegramUnlink, admin: true },
   { method: 'GET', path: '/api/orders/track', handler: apiTrackOrder },
   { method: 'POST', path: '/api/admin/login', handler: apiLogin },
   { method: 'POST', path: '/api/admin/logout', handler: apiLogout, admin: true },
@@ -1210,6 +1373,13 @@ setInterval(auth.pruneSessions, 30 * 60 * 1000).unref();
 
 db.init()
   .then(() => migrateDiskImages())
+  .then(async () => {
+    if (telegram.configured() && process.env.PUBLIC_BASE_URL) {
+      const url = `${String(process.env.PUBLIC_BASE_URL).replace(/\/+$/, '')}/api/telegram/webhook`;
+      const res = await telegram.setWebhook(url);
+      console.log(res.ok ? `  telegram: webhook set to ${url}` : `  telegram: webhook failed — ${res.description}`);
+    }
+  })
   .then(() => {
     ensureAdmin();
     server.listen(PORT, HOST, () => {

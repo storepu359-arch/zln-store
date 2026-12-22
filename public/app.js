@@ -149,8 +149,9 @@ function renderChrome() {
   }
 
   const contact = [];
+  if (s.telegram) contact.push(`<li><a href="https://t.me/${esc(String(s.telegram).replace(/^\+/, '%2B'))}" target="_blank" rel="noopener">تليجرام: ${esc(String(s.telegram).startsWith('+') ? s.telegram : '@' + s.telegram)}</a></li>`);
   if (s.whatsapp) contact.push(`<li><a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">واتساب: ${esc(s.phone || '+' + s.whatsapp)}</a></li>`);
-  else if (s.phone) contact.push(`<li><span>${esc(s.phone)}</span></li>`);
+  else if (s.phone && !s.whatsapp) contact.push(`<li><span>${esc(s.phone)}</span></li>`);
   if (s.email) contact.push(`<li><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></li>`);
   if (s.address) contact.push(`<li><span>${esc(s.address)}</span></li>`);
   if (s.workHours) contact.push(`<li><span>${esc(s.workHours)}</span></li>`);
@@ -167,6 +168,18 @@ function renderChrome() {
   } else {
     wa.hidden = true;
   }
+  const tg = $('#tgFab');
+  if (tg) {
+    if (s.telegram) {
+      const handle = String(s.telegram);
+      tg.href = 'https://t.me/' + (handle.startsWith('+') ? '%2B' + handle.slice(1) : handle);
+      tg.hidden = false;
+    } else {
+      tg.hidden = true;
+    }
+  }
+  const fabs = $('#fabStack');
+  if (fabs) fabs.hidden = !(s.whatsapp || s.telegram);
 }
 
 function highlightHero(title) {

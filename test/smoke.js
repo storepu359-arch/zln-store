@@ -269,6 +269,39 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   const buyerBadLogin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'buyer1@example.com', password: 'wrongpass1' }) });
   ok('wrong buyer password rejected', buyerBadLogin.status === 401, buyerBadLogin.status);
 
+  console.log('\n== telegram order alerts ==');
+  const tgStatus = await call('/api/admin/telegram/status', {}, cookie);
+  ok('telegram status needs an admin', (await call('/api/admin/telegram/status')).status === 401);
+  ok('telegram status reports the token state', tgStatus.status === 200 && typeof tgStatus.data.tokenConfigured === 'boolean', tgStatus.data);
+  const bootTg = await call('/api/bootstrap');
+  ok("storefront never sees the owner's chat id", bootTg.data.settings.telegramChatId === undefined && bootTg.data.settings.telegramChatLabel === undefined, Object.keys(bootTg.data.settings).filter((k) => k.startsWith('telegram')));
+  ok('telegram contact name is public when set', 'telegram' in bootTg.data.settings);
+
+  const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+  if (TOKEN) {
+    const crypto = require('crypto');
+    const secret = crypto.createHash('sha256').update('zln-tg:' + TOKEN).digest('hex').slice(0, 32);
+    const noSecret = await call('/api/telegram/webhook', { method: 'POST', body: JSON.stringify({ message: { chat: { id: 555, username: 'owner', first_name: 'Owner' }, text: '/start' } }) });
+    ok('webhook rejects a call without the telegram secret', noSecret.status === 401, noSecret.status);
+    const linked = await call('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({ message: { chat: { id: 555, username: 'owner', first_name: 'Owner' }, text: '/start' } }),
+    });
+    ok('webhook accepts a signed /start', linked.status === 200, linked.status);
+    const st = await call('/api/admin/telegram/status', {}, cookie);
+    ok('/start records the owner chat id', st.data.linked === true && st.data.chatLabel.includes('owner'), st.data);
+    const orderTg = await call('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify({ customerName: 'عميل تليجرام', phone: '01033334444', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productA.id, qty: 1 }] }),
+    });
+    ok('order still succeeds with alerts linked', orderTg.status === 200, orderTg.data);
+    const unlink = await call('/api/admin/telegram/link', { method: 'DELETE' }, cookie);
+    ok('owner can unlink the chat', unlink.status === 200);
+    const st2 = await call('/api/admin/telegram/status', {}, cookie);
+    ok('unlink clears the chat id', st2.data.linked === false, st2.data);
+  }
+
   console.log('\n== settings ==');
   const set = await call('/api/admin/settings', {
     method: 'PUT',

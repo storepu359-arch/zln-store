@@ -145,6 +145,71 @@ function showApp() {
   $('#userAvatar').textContent = (S.admin.name || S.admin.username).charAt(0);
   document.title = 'لوحة التحكم — ' + (S.settings.siteName || 'المتجر');
   render();
+  openOrderFromHash();
+}
+
+/** /admin#order=<id> (the link inside a Telegram order alert) opens that order. */
+function openOrderFromHash() {
+  const match = /^#order=(.+)$/.exec(location.hash || '');
+  if (!match) return;
+  const id = decodeURIComponent(match[1]);
+  const order = (S.orders || []).find((o) => o.id === id);
+  if (!order) return;
+  S.view = 'orders';
+  render();
+  openOrder(id);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+/* ----------------------------- telegram alerts --------------------------- */
+
+async function refreshTelegramState() {
+  const box = $('#tgState');
+  if (!box) return;
+  try {
+    const data = await api('/api/admin/telegram/status');
+    if (!data.tokenConfigured) {
+      box.className = 'tg-state warn';
+      box.innerHTML = 'التوكن مش متسجل على السيرفر — ضيف <code>TELEGRAM_BOT_TOKEN</code> في متغيرات البيئة على الاستضافة.';
+      return;
+    }
+    if (data.linked) {
+      const when = data.linkedAt ? new Date(data.linkedAt).toLocaleString('ar-EG') : '';
+      box.className = 'tg-state ok';
+      box.innerHTML = `متصل ✅ ${data.chatLabel ? '<b>' + esc(data.chatLabel) + '</b>' : ''} ${when ? '<span class="muted small">— ' + esc(when) + '</span>' : ''}`;
+    } else {
+      box.className = 'tg-state warn';
+      box.innerHTML = 'البوت متسجل لكن الشات مش مربوط — افتح البوت في تليجرام وابعت <code>/start</code>.';
+    }
+  } catch (err) {
+    box.className = 'tg-state warn';
+    box.textContent = err.message;
+  }
+}
+
+async function telegramAction(action) {
+  try {
+    if (action === 'connect') {
+      const res = await api('/api/admin/telegram/connect', { method: 'POST', body: '{}' });
+      toast('تم ربط البوت بالموقع');
+      await refreshTelegramState();
+      return res;
+    }
+    if (action === 'test') {
+      await api('/api/admin/telegram/test', { method: 'POST', body: '{}' });
+      toast('تم إرسال رسالة تجريبية');
+      return;
+    }
+    if (action === 'unlink') {
+      await api('/api/admin/telegram/link', { method: 'DELETE' });
+      toast('تم فصل الشات');
+      await refreshTelegramState();
+      return;
+    }
+    await refreshTelegramState();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
 }
 
 /* -------------------------------- render --------------------------------- */
@@ -620,6 +685,7 @@ async function savePayment(form) {
 
 function renderSettings() {
   const s = S.settings;
+  setTimeout(refreshTelegramState, 0);
   return `
     <form data-form="settings">
       <div class="panel-card">
@@ -652,6 +718,7 @@ function renderSettings() {
         <h2>التواصل</h2>
         <div class="form-grid">
           <label class="field"><span>رقم واتساب (بصيغة دولية بدون +)</span><input name="whatsapp" maxlength="15" value="${esc(s.whatsapp)}" placeholder="971501234567"></label>
+          <label class="field"><span>اسم مستخدم تليجرام (بدون @)</span><input name="telegram" maxlength="32" value="${esc(s.telegram || '')}" placeholder="zlnstore"></label>
           <label class="field"><span>كود الدولة لأرقام العملاء (مثال 971)</span><input name="countryCode" maxlength="4" inputmode="numeric" value="${esc(s.countryCode || '')}" placeholder="اختياري"></label>
           <label class="field"><span>رقم الهاتف المعروض</span><input name="phone" maxlength="40" value="${esc(s.phone)}"></label>
           <label class="field"><span>الإيميل</span><input name="email" type="email" maxlength="120" value="${esc(s.email)}"></label>
@@ -668,6 +735,24 @@ function renderSettings() {
           <label class="field span2"><span>ملاحظة تظهر تحت زر الطلب</span><textarea name="orderNote" rows="2" maxlength="400">${esc(s.orderNote)}</textarea></label>
           <label class="check span2"><input type="checkbox" name="showAdminLink" ${s.showAdminLink ? 'checked' : ''}> إظهار رابط لوحة التحكم في فوتر المتجر</label>
         </div>
+      </div>
+
+      <div class="panel-card">
+        <h2>إشعارات الطلبات على تليجرام</h2>
+        <p class="muted small">كل طلب جديد يوصلك عليه رسالة على تليجرام فيها الكود والمنتجات والإجمالي وبيانات العميل ولينك يفتح الطلب في اللوحة.</p>
+        <div class="tg-state" id="tgState">جاري التحقق…</div>
+        <div class="tg-actions">
+          <button class="btn ghost" type="button" data-tg="status">تحديث الحالة</button>
+          <button class="btn ghost" type="button" data-tg="connect">ربط البوت بالموقع</button>
+          <button class="btn ghost" type="button" data-tg="test">رسالة تجريبية</button>
+          <button class="btn ghost" type="button" data-tg="unlink">فصل الشات</button>
+        </div>
+        <ol class="tg-steps">
+          <li>اعمل بوت من <b>@BotFather</b> في تليجرام وابعتله <code>/newbot</code> وخذ التوكن.</li>
+          <li>ضيف التوكن في متغيرات البيئة على الاستضافة باسم <code>TELEGRAM_BOT_TOKEN</code>.</li>
+          <li>اضغط <b>ربط البوت بالموقع</b> هنا.</li>
+          <li>افتح البوت في تليجرام وابعت <code>/start</code> — الشات هيتسجل تلقائي وتظهر الحالة «متصل».</li>
+        </ol>
       </div>
 
       <div class="form-actions" style="margin-bottom:40px">
@@ -690,6 +775,7 @@ async function saveSettings(form) {
     heroSub: fd.get('heroSub'),
     whatsapp: fd.get('whatsapp'),
     countryCode: fd.get('countryCode'),
+    telegram: fd.get('telegram'),
     phone: fd.get('phone'),
     email: fd.get('email'),
     address: fd.get('address'),
@@ -965,6 +1051,8 @@ async function handleAction(target) {
     return;
   }
 
+  const tgBtn = target.closest('[data-tg]');
+  if (tgBtn) { telegramAction(tgBtn.dataset.tg); return; }
   const viewLink = target.closest('[data-view-link]');
   if (viewLink) { S.view = viewLink.dataset.viewLink; render(); return; }
 
