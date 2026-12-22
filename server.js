@@ -150,6 +150,20 @@ function baseUrl(req) {
   return `${proto}://${host}`;
 }
 
+/** A read-only order link that works for someone who is not signed into the
+ *  admin (the Telegram alert may land in a group of staff). */
+function orderLinkSecret() {
+  return String(process.env.ORDER_LINK_SECRET || process.env.TELEGRAM_BOT_TOKEN || 'zln-order-link');
+}
+
+function orderLinkToken(orderId) {
+  return crypto.createHmac('sha256', orderLinkSecret()).update(String(orderId)).digest('hex').slice(0, 32);
+}
+
+function orderLink(req, order) {
+  return `${baseUrl(req)}/order/${encodeURIComponent(order.id)}?t=${orderLinkToken(order.id)}`;
+}
+
 function normalizeTelegram(value) {
   let v = String(value == null ? '' : value).trim();
   if (!v) return '';
@@ -291,6 +305,44 @@ function claimOrdersFor(customer) {
   if (changed) db.save();
 }
 
+/** Linked Telegram destinations. Older states kept a single chat id; it is
+ *  migrated into the list on boot. Only chats that talked to the bot are here. */
+function telegramTargets() {
+  const s = db.getState().settings;
+  if (!Array.isArray(s.telegramTargets)) s.telegramTargets = [];
+  if (!s.telegramTargets.length && s.telegramChatId) {
+    s.telegramTargets.push({
+      id: String(s.telegramChatId),
+      type: 'private',
+      title: s.telegramChatLabel || '',
+      addedAt: s.telegramLinkedAt || db.nowIso(),
+      enabled: true,
+    });
+  }
+  return s.telegramTargets;
+}
+
+function upsertTelegramTarget(chat, fallbackLabel) {
+  const s = db.getState().settings;
+  const list = telegramTargets();
+  const id = String(chat.id);
+  const type = chat.type === 'group' || chat.type === 'supergroup' ? 'group' : 'private';
+  const title = chat.title || [chat.username ? '@' + chat.username : '', chat.first_name || ''].filter(Boolean).join(' — ') || fallbackLabel || '';
+  const existing = list.find((t) => t.id === id);
+  if (existing) {
+    existing.type = type;
+    existing.title = title || existing.title;
+    existing.enabled = true;
+  } else {
+    list.push({ id, type, title, addedAt: db.nowIso(), enabled: true });
+  }
+  s.telegramChatId = '';
+  s.telegramChatLabel = '';
+  s.telegramLinkedAt = '';
+  db.save();
+  return list;
+}
+
 function normalizeEmail(value, required = true) {
   const email = str(value, 160, 'الإيميل').toLowerCase();
   if (!email) {
@@ -381,7 +433,7 @@ function money(state, amount) {
 function orderAlertText(order, req) {
   const state = db.getState();
   const lines = order.items.map((item) => `• ${telegram.escapeHtml(item.name)} × ${item.qty} — ${telegram.escapeHtml(money(state, item.price * item.qty))}`);
-  const link = `${baseUrl(req)}/admin#order=${encodeURIComponent(order.id)}`;
+  const link = orderLink(req, order);
   return [
     `🛒 <b>طلب جديد</b> — <code>${telegram.escapeHtml(order.code)}</code>`,
     '',
@@ -394,7 +446,8 @@ function orderAlertText(order, req) {
     `💰 الإجمالي: <b>${telegram.escapeHtml(money(state, order.total))}</b>`,
     order.paymentMethodName ? `💳 ${telegram.escapeHtml(order.paymentMethodName)}` : '',
     '',
-    `<a href="${telegram.escapeHtml(link)}">افتح الطلب في لوحة التحكم</a>`,
+    `<a href="${telegram.escapeHtml(link)}">افتح تفاصيل الطلب</a>`,
+    `<a href="${telegram.escapeHtml(baseUrl(req) + '/admin#order=' + encodeURIComponent(order.id))}">لوحة التحكم</a>`,
   ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -461,22 +514,25 @@ function emailOrderConfirmation(order, req) {
 /** Fire-and-forget: a failed alert must never fail the buyer's order. */
 function notifyOwnerOfOrder(order, req) {
   if (!telegram.configured()) return;
+  const targets = telegramTargets().filter((t) => t.enabled !== false);
+  if (!targets.length) return;
+  const text = orderAlertText(order, req);
   const state = db.getState();
-  const chatId = state.settings.telegramChatId;
-  if (!chatId) return;
-  telegram
-    .sendMessage(chatId, orderAlertText(order, req))
-    .then((res) => {
-      if (!res || !res.ok) {
-        console.error('telegram alert rejected:', res && res.description);
-        return;
-      }
-      state.settings.telegramLastAlertAt = db.nowIso();
-      state.settings.telegramLastAlertCode = order.code;
-      state.settings.telegramLastAlertMessageId = (res.result && res.result.message_id) || '';
-      db.save();
-    })
-    .catch((err) => console.error('telegram alert failed:', err.message));
+  targets.forEach((target) => {
+    telegram
+      .sendMessage(target.id, text)
+      .then((res) => {
+        if (!res || !res.ok) {
+          console.error(`telegram alert to ${target.id} rejected:`, res && res.description);
+          return;
+        }
+        state.settings.telegramLastAlertAt = db.nowIso();
+        state.settings.telegramLastAlertCode = order.code;
+        state.settings.telegramLastAlertMessageId = (res.result && res.result.message_id) || '';
+        db.save();
+      })
+      .catch((err) => console.error('telegram alert failed:', err.message));
+  });
 }
 
 /** Telegram calls this when the owner presses Start (or sends anything). */
@@ -497,11 +553,14 @@ async function apiTelegramWebhook(ctx) {
     message.chat.first_name || message.chat.title || '',
   ].filter(Boolean).join(' — ');
 
-  if (text === '/start' || text.startsWith('/start ')) {
-    state.settings.telegramChatId = chatId;
-    state.settings.telegramChatLabel = label;
+  const isStart = text === '/start' || text.startsWith('/start ') || /^\/start@/i.test(text);
+  const isGroup = message.chat.type === 'group' || message.chat.type === 'supergroup';
+
+  if (isStart || isGroup) {
+    upsertTelegramTarget(message.chat, label);
+    state.settings.telegramChatId = '';
+    state.settings.telegramChatLabel = '';
     state.settings.telegramLinkedAt = db.nowIso();
-    db.save();
     // Reply without holding Telegram's webhook open: a slow API call must not
     // delay the 200 that Telegram expects.
     telegram
@@ -510,7 +569,8 @@ async function apiTelegramWebhook(ctx) {
     return { ok: true };
   }
 
-  if (String(state.settings.telegramChatId || '') !== chatId) {
+  const known = telegramTargets().some((t) => t.id === chatId);
+  if (!known) {
     telegram
       .sendMessage(chatId, 'ابعت /start عشان نربط الشات ده بإشعارات المتجر.')
       .catch((err) => console.error('telegram reply failed:', err.message));
@@ -561,10 +621,18 @@ async function apiTelegramStatus(ctx) {
     info = webhookRes && webhookRes.ok ? webhookRes.result : { error: webhookRes && webhookRes.description };
     bot = meRes && meRes.ok ? { username: meRes.result.username, name: meRes.result.first_name } : null;
   }
+  const targets = telegramTargets().map((t) => ({
+    id: t.id,
+    type: t.type || 'private',
+    title: t.title || '',
+    enabled: t.enabled !== false,
+    addedAt: t.addedAt || '',
+  }));
   return {
     tokenConfigured: telegram.configured(),
     bot,
-    linked: Boolean(s.telegramChatId),
+    targets,
+    linked: targets.some((t) => t.enabled),
     chatLabel: s.telegramChatLabel || '',
     linkedAt: s.telegramLinkedAt || '',
     lastAlertAt: s.telegramLastAlertAt || '',
@@ -596,8 +664,56 @@ async function apiTelegramTest(ctx) {
   return { ok: true, messageId: (res.result && res.result.message_id) || null };
 }
 
+function apiTelegramTargetToggle(ctx) {
+  const list = telegramTargets();
+  const target = list.find((t) => t.id === String(ctx.params.id));
+  if (!target) throw notFound('الشات ده مش مربوط');
+  target.enabled = ctx.body && ctx.body.enabled !== undefined ? Boolean(ctx.body.enabled) : !(target.enabled !== false);
+  db.save();
+  return { ok: true, target: { id: target.id, enabled: target.enabled !== false } };
+}
+
+function apiTelegramTargetRemove(ctx) {
+  const s = db.getState().settings;
+  const list = telegramTargets();
+  const index = list.findIndex((t) => t.id === String(ctx.params.id));
+  if (index === -1) throw notFound('الشات ده مش مربوط');
+  list.splice(index, 1);
+  s.telegramTargets = list;
+  db.save();
+  return { ok: true, remaining: list.length };
+}
+
+/** Read-only order details for a signed link (no admin session needed). */
+function apiPublicOrder(ctx) {
+  const state = db.getState();
+  const order = state.orders.find((o) => o.id === String(ctx.params.id));
+  const token = String(ctx.url.searchParams.get('t') || '');
+  if (!order || token !== orderLinkToken(order.id)) throw notFound('الطلب مش موجود');
+  return {
+    order: {
+      code: order.code,
+      status: order.status,
+      statusLabel: STATUS_LABELS[order.status],
+      items: order.items,
+      subtotal: order.subtotal,
+      shipping: order.shipping,
+      total: order.total,
+      paymentMethodName: order.paymentMethodName,
+      customerName: order.customerName,
+      phone: order.phone,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      history: order.history,
+      adminNote: order.adminNote,
+    },
+  };
+}
+
+/** Disconnect every destination (the "فصل الشات" button). */
 function apiTelegramUnlink(ctx) {
   const s = db.getState().settings;
+  s.telegramTargets = [];
   s.telegramChatId = '';
   s.telegramChatLabel = '';
   s.telegramLinkedAt = '';
@@ -1258,6 +1374,9 @@ const routes = [
   { method: 'POST', path: '/api/admin/telegram/connect', handler: apiTelegramConnect, admin: true },
   { method: 'POST', path: '/api/admin/telegram/test', handler: apiTelegramTest, admin: true },
   { method: 'DELETE', path: '/api/admin/telegram/link', handler: apiTelegramUnlink, admin: true },
+  { method: 'POST', path: '/api/admin/telegram/targets/:id', handler: apiTelegramTargetToggle, admin: true },
+  { method: 'DELETE', path: '/api/admin/telegram/targets/:id', handler: apiTelegramTargetRemove, admin: true },
+  { method: 'GET', path: '/api/public/order/:id', handler: apiPublicOrder },
   { method: 'GET', path: '/api/admin/email/status', handler: apiEmailStatus, admin: true },
   { method: 'POST', path: '/api/admin/email/test', handler: apiEmailTest, admin: true },
   { method: 'GET', path: '/api/orders/track', handler: apiTrackOrder },
@@ -1404,6 +1523,9 @@ async function migrateDiskImages() {
 function handleStatic(req, res, pathname) {
   if (pathname === '/' || pathname === '/index.html') {
     return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
+  }
+  if (pathname.startsWith('/order/')) {
+    return serveFile(res, path.join(PUBLIC_DIR, 'order.html'));
   }
   if (pathname === '/admin' || pathname === '/admin/') {
     return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));

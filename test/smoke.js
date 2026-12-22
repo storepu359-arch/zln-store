@@ -290,16 +290,52 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
     });
     ok('webhook accepts a signed /start', linked.status === 200, linked.status);
     const st = await call('/api/admin/telegram/status', {}, cookie);
-    ok('/start records the owner chat id', st.data.linked === true && st.data.chatLabel.includes('owner'), st.data);
+    ok('/start records the owner chat', st.data.linked === true && (st.data.targets || []).some((t) => t.id === '555' && t.type === 'private'), st.data.targets);
     const orderTg = await call('/api/orders', {
       method: 'POST',
       body: JSON.stringify({ customerName: 'عميل تليجرام', phone: '01033334444', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productA.id, qty: 1 }] }),
     });
     ok('order still succeeds with alerts linked', orderTg.status === 200, orderTg.data);
+    // several destinations: a group and a second private chat
+    const groupStart = await call('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({ message: { chat: { id: -1001234567890, type: 'group', title: 'فريق المتجر' }, text: '/start@ZLNStorebot' } }),
+    });
+    ok('a group chat is captured', groupStart.status === 200, groupStart.status);
+    const secondStart = await call('/api/telegram/webhook', {
+      method: 'POST',
+      headers: { 'X-Telegram-Bot-Api-Secret-Token': secret },
+      body: JSON.stringify({ message: { chat: { id: 777, type: 'private', username: 'second', first_name: 'Second' }, text: '/start' } }),
+    });
+    ok('a second private chat is captured', secondStart.status === 200, secondStart.status);
+    const stTargets = await call('/api/admin/telegram/status', {}, cookie);
+    const ids = (stTargets.data.targets || []).map((t) => t.id);
+    ok('all destinations are listed', ids.length === 3 && ids.includes('-1001234567890') && ids.includes('777'), ids);
+    ok('the group is marked as a group', (stTargets.data.targets.find((t) => t.id === '-1001234567890') || {}).type === 'group');
+    const disableOne = await call('/api/admin/telegram/targets/-1001234567890', { method: 'POST', body: JSON.stringify({ enabled: false }) }, cookie);
+    ok('a destination can be switched off', disableOne.status === 200 && disableOne.data.target.enabled === false);
+    const removeOne = await call('/api/admin/telegram/targets/777', { method: 'DELETE' }, cookie);
+    ok('a destination can be removed', removeOne.status === 200 && removeOne.data.remaining === 2, removeOne.data);
+
+    // the order link inside the alert must open without an admin session
+    const orderForLink = await call('/api/orders', { method: 'POST', body: JSON.stringify({ customerName: 'لينك', phone: '01011119999', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productA.id, qty: 1 }] }) });
+    const linkState = await call('/api/admin/state', {}, cookie);
+    const linkOrder = linkState.data.orders.find((o) => o.code === orderForLink.data.order.code);
+    const crypto2 = require('crypto');
+    const secretKey = process.env.ORDER_LINK_SECRET || process.env.TELEGRAM_BOT_TOKEN || 'zln-order-link';
+    const goodToken = crypto2.createHmac('sha256', secretKey).update(linkOrder.id).digest('hex').slice(0, 32);
+    const publicView = await call(`/api/public/order/${linkOrder.id}?t=${goodToken}`);
+    ok('order link opens without a session', publicView.status === 200 && publicView.data.order.code === linkOrder.code, publicView.status);
+    const badView = await call(`/api/public/order/${linkOrder.id}?t=wrong`);
+    ok('order link rejects a wrong token', badView.status === 404, badView.status);
+    const anonView = await call(`/api/public/order/${linkOrder.id}`);
+    ok('order link without a token is refused', anonView.status === 404, anonView.status);
+
     const unlink = await call('/api/admin/telegram/link', { method: 'DELETE' }, cookie);
     ok('owner can unlink the chat', unlink.status === 200);
     const st2 = await call('/api/admin/telegram/status', {}, cookie);
-    ok('unlink clears the chat id', st2.data.linked === false, st2.data);
+    ok('unlink removes every destination', st2.data.linked === false && (st2.data.targets || []).length === 0, st2.data.targets);
   }
 
   console.log('\n== stock + order progress ==');

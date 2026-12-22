@@ -173,14 +173,21 @@ async function refreshTelegramState() {
       box.innerHTML = 'التوكن مش متسجل على السيرفر — ضيف <code>TELEGRAM_BOT_TOKEN</code> في متغيرات البيئة على الاستضافة.';
       return;
     }
-    if (data.linked) {
-      const when = data.linkedAt ? new Date(data.linkedAt).toLocaleString('ar-EG') : '';
+    const targets = data.targets || [];
+    if (targets.length) {
+      const bot = data.bot && data.bot.username ? `<div class="muted small">البوت: @${esc(data.bot.username)}</div>` : '';
       const last = data.lastAlertAt
         ? `<div class="muted small">آخر إشعار: ${esc(data.lastAlertCode || '')} — ${esc(new Date(data.lastAlertAt).toLocaleString('ar-EG'))}</div>`
         : '<div class="muted small">لسه مفيش إشعار اتبعت من ساعة الربط.</div>';
-      const bot = data.bot && data.bot.username ? `<div class="muted small">البوت: @${esc(data.bot.username)}</div>` : '';
       box.className = 'tg-state ok';
-      box.innerHTML = `متصل ✅ ${data.chatLabel ? '<b>' + esc(data.chatLabel) + '</b>' : ''} ${when ? '<span class="muted small">— ' + esc(when) + '</span>' : ''}${bot}${last}`;
+      box.innerHTML = `الشاتات المربوطة ✅${bot}${last}<ul class="tg-targets">${targets.map((t) => `
+        <li class="${t.enabled ? 'on' : 'off'}">
+          <span>${t.type === 'group' ? '👥 جروب' : '👤 شات خاص'} — ${esc(t.title || t.id)}</span>
+          <span class="tg-target-actions">
+            <button class="mini-btn" type="button" data-tg-target="${esc(t.id)}" data-tg-enabled="${t.enabled ? '0' : '1'}">${t.enabled ? 'إيقاف' : 'تفعيل'}</button>
+            <button class="mini-btn" type="button" data-tg-remove="${esc(t.id)}">حذف</button>
+          </span>
+        </li>`).join('')}</ul>`;
     } else {
       box.className = 'tg-state warn';
       box.innerHTML = 'البوت متسجل لكن الشات مش مربوط — افتح البوت في تليجرام وابعت <code>/start</code>.';
@@ -226,6 +233,21 @@ async function emailAction(action) {
   } catch (err) {
     toast(err.message, 'err');
     await refreshEmailState();
+  }
+}
+
+async function telegramTargetAction(id, payload) {
+  try {
+    if (payload) {
+      await api('/api/admin/telegram/targets/' + encodeURIComponent(id), { method: 'POST', body: JSON.stringify(payload) });
+      toast(payload.enabled ? 'تم تفعيل الشات' : 'تم إيقاف الشات');
+    } else {
+      await api('/api/admin/telegram/targets/' + encodeURIComponent(id), { method: 'DELETE' });
+      toast('تم حذف الشات');
+    }
+    await refreshTelegramState();
+  } catch (err) {
+    toast(err.message, 'err');
   }
 }
 
@@ -1112,6 +1134,10 @@ async function handleAction(target) {
 
   const emailBtn = target.closest('[data-email]');
   if (emailBtn) { emailAction(emailBtn.dataset.email); return; }
+  const tgTarget = target.closest('[data-tg-target]');
+  if (tgTarget) { telegramTargetAction(tgTarget.dataset.tgTarget, { enabled: tgTarget.dataset.tgEnabled === '1' }); return; }
+  const tgRemove = target.closest('[data-tg-remove]');
+  if (tgRemove) { telegramTargetAction(tgRemove.dataset.tgRemove, null); return; }
   const tgBtn = target.closest('[data-tg]');
   if (tgBtn) { telegramAction(tgBtn.dataset.tg); return; }
   const viewLink = target.closest('[data-view-link]');
