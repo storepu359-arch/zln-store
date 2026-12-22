@@ -380,7 +380,7 @@ function renderCart() {
     if (!p) return '';
     return `
       <div class="cart-line">
-        <img src="${esc(pickLang(p, 'name'))}" alt="${esc(pickLang(p, 'name'))}">
+        <img src="${esc(imgOf(p))}" alt="${esc(pickLang(p, 'name'))}">
         <div class="cl-body">
           <div class="nm">${esc(pickLang(p, 'name'))}</div>
           <div class="pr">${esc(fmt(p.price))}</div>
