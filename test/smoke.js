@@ -177,6 +177,22 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   const delCat = await call(`/api/admin/categories/${newCatId}`, { method: 'DELETE' }, cookie);
   ok('delete empty category', delCat.status === 200);
 
+  console.log('\n== uploaded images live in the store, not on the server disk ==');
+  const imgProd = await call('/api/admin/products', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'منتج صورة', categoryId: productA.categoryId, price: 10, stock: 1, image: PROOF }),
+  }, cookie);
+  ok('product with an uploaded image is created', imgProd.status === 200, imgProd.data);
+  const imgUrl = imgProd.data && imgProd.data.product && imgProd.data.product.image;
+  ok('uploaded image is stored by reference', /^\/files\/f_[a-f0-9]{24}$/.test(String(imgUrl)), imgUrl);
+  const imgGet = await call(String(imgUrl));
+  ok('stored image is served to shoppers', imgGet.status === 200 && /image\//.test(imgGet.type), { status: imgGet.status, type: imgGet.type });
+  const imgMissing = await call('/files/f_000000000000000000000000');
+  ok('unknown image id is 404', imgMissing.status === 404, imgMissing.status);
+  if (imgProd.data && imgProd.data.product) {
+    await call(`/api/admin/products/${imgProd.data.product.id}`, { method: 'DELETE' }, cookie);
+  }
+
   console.log('\n== settings ==');
   const set = await call('/api/admin/settings', {
     method: 'PUT',

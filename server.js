@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const db = require('./lib/db');
 const auth = require('./lib/auth');
+const files = require('./lib/files');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -157,28 +158,32 @@ function decodeDataUrl(dataUrl) {
   return { ext, buffer };
 }
 
-/** Catalog images are public (they are shown on the storefront). */
-function savePublicImage(dataUrl) {
-  // Catalog images are stored inline in the state (data URL) so they persist
-  // across restarts on hosts with an ephemeral disk.
+/**
+ * Catalog images are public (they are shown on the storefront). They are kept in
+ * the image store so they survive restarts and redeploys, and referenced by a
+ * short /files/<id> URL so the state document stays small.
+ */
+async function savePublicImage(dataUrl) {
   const { ext, buffer } = decodeDataUrl(dataUrl);
   const mime = Object.keys(IMAGE_TYPES).find((k) => IMAGE_TYPES[k] === ext) || 'image/jpeg';
-  return `data:${mime};base64,${buffer.toString('base64')}`;
+  const id = await files.put(buffer, mime);
+  return '/files/' + id;
 }
 
-/** Payment proofs are private: they live outside the public folder and are only
- *  served through an authenticated admin route. Returns the stored file name. */
-function saveProofImage(dataUrl) {
+/** Payment proofs are private: they are never served by the public file route,
+ *  only through the authenticated admin route. Returns "file:<id>". */
+async function saveProofImage(dataUrl) {
   const { ext, buffer } = decodeDataUrl(dataUrl);
-  const name = 'proof_' + crypto.randomBytes(10).toString('hex') + '.' + ext;
-  fs.writeFileSync(path.join(db.PROOF_DIR, name), buffer);
-  return name;
+  const mime = Object.keys(IMAGE_TYPES).find((k) => IMAGE_TYPES[k] === ext) || 'image/jpeg';
+  const id = await files.put(buffer, mime);
+  return 'file:' + id;
 }
 
-function normalizeImage(value, field) {
+async function normalizeImage(value, field) {
   const raw = str(value, 4 * 1024 * 1024, field);
   if (!raw) return '';
   if (raw.startsWith('data:')) return savePublicImage(raw);
+  if (/^\/files\/f_[a-f0-9]{24}$/.test(raw)) return raw;
   if (/^\/uploads\/[A-Za-z0-9._-]+$/.test(raw)) return raw;
   if (/^https?:\/\//i.test(raw) && raw.length < 1000) return raw;
   throw bad(`${field}: صورة غير صالحة`);
@@ -225,7 +230,7 @@ function apiBootstrap(ctx) {
   };
 }
 
-function apiCreateOrder(ctx) {
+async function apiCreateOrder(ctx) {
   const state = db.getState();
   const body = ctx.body || {};
 
@@ -245,7 +250,7 @@ function apiCreateOrder(ctx) {
   if (!paymentMethod) throw bad('اختار طريقة دفع صحيحة');
 
   let proof = '';
-  if (body.proof) proof = saveProofImage(body.proof);
+  if (body.proof) proof = await saveProofImage(body.proof);
   if (paymentMethod.requiresProof !== false && !proof) throw bad('ارفع صورة إثبات الدفع');
 
   // Merge duplicate lines, validate stock and build server-side pricing.
@@ -401,21 +406,42 @@ function adminOrder(order) {
   };
 }
 
-function apiGetProof(ctx) {
+async function apiGetProof(ctx) {
   const state = db.getState();
   const order = state.orders.find((o) => o.id === ctx.params.id);
   if (!order || !order.proof) throw notFound('مفيش إثبات دفع للطلب ده');
+  const headers = {
+    'Content-Disposition': 'inline',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
+
+  // New format: the image lives in the hosted image store.
+  if (order.proof.startsWith('file:')) {
+    const image = await files.get(order.proof.slice('file:'.length));
+    if (!image) throw notFound('ملف الإثبات مش موجود');
+    ctx.res.writeHead(200, { ...headers, 'Content-Type': image.mime, 'Content-Length': image.buffer.length });
+    ctx.res.end(image.buffer);
+    return undefined;
+  }
+
+  // Older orders kept a data URL inline in the state.
+  if (order.proof.startsWith('data:')) {
+    const match = /^data:([a-z0-9.+/-]+);base64,([\s\S]*)$/i.exec(order.proof);
+    if (!match) throw notFound('ملف الإثبات مش موجود');
+    const buffer = Buffer.from(match[2], 'base64');
+    ctx.res.writeHead(200, { ...headers, 'Content-Type': match[1], 'Content-Length': buffer.length });
+    ctx.res.end(buffer);
+    return undefined;
+  }
+
+  // Legacy: a file name on the server disk (kept so old orders still open).
   const name = path.basename(order.proof);
   const file = path.join(db.PROOF_DIR, name);
   if (!fs.existsSync(file)) throw notFound('ملف الإثبات مش موجود');
   const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
   const ext = path.extname(name).toLowerCase();
-  ctx.res.writeHead(200, {
-    'Content-Type': types[ext] || 'application/octet-stream',
-    'Content-Disposition': 'inline',
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-  });
+  ctx.res.writeHead(200, { ...headers, 'Content-Type': types[ext] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(ctx.res);
   return undefined;
 }
@@ -464,7 +490,7 @@ function findOrThrow(list, id, label) {
   return item;
 }
 
-function apiCreateProduct(ctx) {
+async function apiCreateProduct(ctx) {
   const state = db.getState();
   const b = ctx.body || {};
   const category = findOrThrow(state.categories, String(b.categoryId || ''), 'القسم');
@@ -476,7 +502,7 @@ function apiCreateProduct(ctx) {
     price: numberIn(b.price, 0, 1000000, 'السعر'),
     oldPrice: b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0,
     stock: Math.round(numberIn(b.stock, 0, 100000, 'المخزون')),
-    image: normalizeImage(b.image, 'الصورة'),
+    image: await normalizeImage(b.image, 'الصورة'),
     featured: bool(b.featured),
     active: b.active === undefined ? true : bool(b.active),
     sort: b.sort ? numberIn(b.sort, 0, 9999, 'الترتيب') : state.products.length + 1,
@@ -487,7 +513,7 @@ function apiCreateProduct(ctx) {
   return { product };
 }
 
-function apiUpdateProduct(ctx) {
+async function apiUpdateProduct(ctx) {
   const state = db.getState();
   const product = findOrThrow(state.products, ctx.params.id, 'المنتج');
   const b = ctx.body || {};
@@ -500,7 +526,7 @@ function apiUpdateProduct(ctx) {
   if (b.price !== undefined) product.price = numberIn(b.price, 0, 1000000, 'السعر');
   if (b.oldPrice !== undefined) product.oldPrice = b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0;
   if (b.stock !== undefined) product.stock = Math.round(numberIn(b.stock, 0, 100000, 'المخزون'));
-  if (b.image !== undefined) product.image = normalizeImage(b.image, 'الصورة');
+  if (b.image !== undefined) product.image = await normalizeImage(b.image, 'الصورة');
   if (b.featured !== undefined) product.featured = bool(b.featured);
   if (b.active !== undefined) product.active = bool(b.active);
   if (b.sort !== undefined) product.sort = numberIn(b.sort, 0, 9999, 'الترتيب');
@@ -517,7 +543,7 @@ function apiDeleteProduct(ctx) {
   return { ok: true };
 }
 
-function apiCreateCategory(ctx) {
+async function apiCreateCategory(ctx) {
   const state = db.getState();
   const b = ctx.body || {};
   const name = requireStr(b.name, 60, 'اسم القسم', 2);
@@ -527,7 +553,7 @@ function apiCreateCategory(ctx) {
     slug: str(b.slug, 40, 'الرابط') || slugify(name),
     icon: str(b.icon, 8, 'الأيقونة') || '🏷️',
     color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? b.color : '#7c5cff',
-    image: normalizeImage(b.image, 'صورة القسم'),
+    image: await normalizeImage(b.image, 'صورة القسم'),
     sort: b.sort ? numberIn(b.sort, 0, 9999, 'الترتيب') : state.categories.length + 1,
     active: b.active === undefined ? true : bool(b.active),
   };
@@ -536,7 +562,7 @@ function apiCreateCategory(ctx) {
   return { category };
 }
 
-function apiUpdateCategory(ctx) {
+async function apiUpdateCategory(ctx) {
   const state = db.getState();
   const category = findOrThrow(state.categories, ctx.params.id, 'القسم');
   const b = ctx.body || {};
@@ -544,7 +570,7 @@ function apiUpdateCategory(ctx) {
   if (b.slug !== undefined) category.slug = str(b.slug, 40, 'الرابط') || category.slug;
   if (b.icon !== undefined) category.icon = str(b.icon, 8, 'الأيقونة');
   if (b.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(b.color))) category.color = b.color;
-  if (b.image !== undefined) category.image = normalizeImage(b.image, 'صورة القسم');
+  if (b.image !== undefined) category.image = await normalizeImage(b.image, 'صورة القسم');
   if (b.sort !== undefined) category.sort = numberIn(b.sort, 0, 9999, 'الترتيب');
   if (b.active !== undefined) category.active = bool(b.active);
   db.save();
@@ -874,6 +900,53 @@ function serveFile(res, filePath, { cache = false } = {}) {
   });
 }
 
+async function serveStoredImage(res, id) {
+  let image = null;
+  try {
+    image = await files.get(id);
+  } catch (err) {
+    console.error('image read failed:', err.message);
+  }
+  if (!image) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('الصورة مش موجودة');
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': image.mime,
+    'Content-Length': image.buffer.length,
+    'Cache-Control': 'public, max-age=604800',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(image.buffer);
+}
+
+/**
+ * Old orders and the seed data point at files on the server disk. Copy anything
+ * still on disk into the hosted image store once, so it survives the next
+ * restart, and rewrite the reference.
+ */
+async function migrateDiskImages() {
+  const state = db.getState();
+  let changed = false;
+  for (const order of state.orders) {
+    if (!order.proof || order.proof.startsWith('file:') || order.proof.startsWith('data:')) continue;
+    const file = path.join(db.PROOF_DIR, path.basename(order.proof));
+    if (!fs.existsSync(file)) continue;
+    try {
+      const buffer = fs.readFileSync(file);
+      const ext = path.extname(file).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.gif' ? 'image/gif' : 'image/jpeg';
+      const id = await files.put(buffer, mime);
+      order.proof = 'file:' + id;
+      changed = true;
+    } catch (err) {
+      console.error('proof migration skipped:', err.message);
+    }
+  }
+  if (changed) db.save();
+}
+
 function handleStatic(req, res, pathname) {
   if (pathname === '/' || pathname === '/index.html') {
     return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
@@ -885,6 +958,9 @@ function handleStatic(req, res, pathname) {
     const name = path.basename(pathname);
     if (!/^[A-Za-z0-9._-]+$/.test(name)) return serveFile(res, '/nonexistent');
     return serveFile(res, path.join(db.UPLOAD_DIR, name), { cache: true });
+  }
+  if (pathname.startsWith('/files/')) {
+    return serveStoredImage(res, pathname.slice('/files/'.length));
   }
   const safe = pathname.replace(/^\/+/, '');
   if (safe.includes('..')) return serveFile(res, '/nonexistent');
@@ -962,6 +1038,7 @@ const server = http.createServer(async (req, res) => {
 setInterval(auth.pruneSessions, 30 * 60 * 1000).unref();
 
 db.init()
+  .then(() => migrateDiskImages())
   .then(() => {
     ensureAdmin();
     server.listen(PORT, HOST, () => {
