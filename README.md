@@ -119,6 +119,7 @@ node test/smoke.js        # 89 فحص: المتجر، الطلب، الخصوص�
 - لوحة التحكم: https://zln-store.onrender.com/admin
 - الاستضافة: Render (خطة Free) من مستودع GitHub: storepu359-arch/zln-store
 - قاعدة البيانات: Upstash Redis (خطة Free) — الحالة كلها (`store_state`) محفوظة هناك، فمفيش داتا بتضيع لما السيرفر يعمل restart أو ينام.
+- جلسات الدخول (الأدمن والمشتري) بتتحفظ كذلك في Redis تحت `store_sessions`، فمفيش حد بيتطرد من حسابه لما السيرفر يعمل restart أو ينام.
 - متغيرات البيئة على Render: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `ADMIN_PASSWORD`.
 
 ملاحظات التشغيل على الخطة المجانية:
