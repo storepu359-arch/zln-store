@@ -32,6 +32,7 @@
 
       <div class="hdr-actions">
         <a class="ghost-btn hide-sm" href="#/track">تتبع طلبك</a>
+        <a class="ghost-btn" href="#/account" id="accountLink">حسابي</a>
         <button class="cart-btn" id="cartBtn" type="button" aria-label="عرض السلة">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2l2.2 10.2a2 2 0 0 0 2 1.6h7.4a2 2 0 0 0 2-1.6L21 8H7"></path><circle cx="10.5" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle></svg>
           <span class="cart-count" id="cartCount" hidden>0</span>
@@ -241,6 +242,48 @@
         </div>
       </div>
     </section>
+    <section class="view" id="view-account" hidden>
+      <div class="wrap narrow">
+        <a class="back-link" href="#/">→ رجوع للمتجر</a>
+
+        <div class="card" id="accountAuth">
+          <h2>حسابي</h2>
+          <p class="muted">سجّل دخول عشان تشوف طلباتك وحالتها في أي وقت. الشراء من غير حساب لسه شغال عادي.</p>
+          <div class="acc-tabs">
+            <button class="acc-tab active" type="button" data-acc-tab="login">تسجيل دخول</button>
+            <button class="acc-tab" type="button" data-acc-tab="register">حساب جديد</button>
+          </div>
+
+          <form id="accLoginForm" class="acc-form">
+            <label class="field"><span>الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
+            <label class="field"><span>كلمة المرور</span><input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+            <button class="btn primary" type="submit">دخول</button>
+          </form>
+
+          <form id="accRegisterForm" class="acc-form" hidden>
+            <label class="field"><span>الاسم</span><input name="name" required autocomplete="name" placeholder="اسمك"></label>
+            <label class="field"><span>الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
+            <label class="field"><span>رقم الموبايل (اختياري)</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx"></label>
+            <label class="field"><span>كلمة المرور (8 حروف على الأقل)</span><input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+            <button class="btn primary" type="submit">إنشاء الحساب</button>
+          </form>
+
+          <div class="form-error" id="accError" hidden></div>
+        </div>
+
+        <div class="card" id="accountPanel" hidden>
+          <div class="acc-head">
+            <div>
+              <h2 id="accName">حسابي</h2>
+              <p class="muted small" id="accEmail"></p>
+            </div>
+            <button class="ghost-btn" type="button" id="accLogout">خروج</button>
+          </div>
+          <h3 class="acc-orders-title">طلباتي</h3>
+          <div id="accOrders" class="acc-orders"></div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="site-footer">
@@ -288,6 +331,10 @@
       <span>السلة</span>
       <i class="bn-badge" id="bnBadge" hidden>0</i>
     </button>
+    <a href="#/account" class="bn-item" data-nav="account" id="bnAccount">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"></path></svg>
+      <span>حسابي</span>
+    </a>
     <a href="#/track" class="bn-item" data-nav="track">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
       <span>تتبع</span>

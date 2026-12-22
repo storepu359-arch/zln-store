@@ -1076,3 +1076,21 @@ select option { background: #14161f; color: var(--text); }
   .card { padding: 18px; }
   .success-card { padding: 26px 18px; }
 }
+
+/* ------------------------------- buyer account ---------------------------- */
+.acc-tabs { display: flex; gap: 8px; margin: 18px 0 14px; }
+.acc-tab {
+  flex: 1; padding: 10px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--line, #2a2f42); background: transparent; color: inherit;
+  font: inherit; font-weight: 600;
+}
+.acc-tab.active { background: linear-gradient(135deg, #5b7cfa, #7a5bfa); border-color: transparent; color: #fff; }
+.acc-form { display: grid; gap: 12px; margin-top: 6px; }
+.acc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.acc-orders-title { margin: 22px 0 10px; font-size: 15px; }
+.acc-orders { display: grid; gap: 12px; }
+.acc-order { border: 1px solid var(--line, #2a2f42); border-radius: 14px; padding: 14px; }
+.acc-order-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.acc-items { margin: 8px 0 12px; padding-inline-start: 18px; color: inherit; font-size: 13px; opacity: .85; }
+.pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(91,124,250,.16); color: #9db0ff; }
+.ghost-btn.sm { padding: 7px 12px; font-size: 13px; }

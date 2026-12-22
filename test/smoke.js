@@ -207,6 +207,68 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
     await call(`/api/admin/products/${imgProd.data.product.id}`, { method: 'DELETE' }, cookie);
   }
 
+  console.log('\n== buyer accounts ==');
+  const reg = await call('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'مشتري تجريبي', email: 'buyer1@example.com', phone: '01055556666', password: 'BuyerPass123' }),
+  });
+  ok('buyer can register', reg.status === 200 && !!reg.data.customer, reg.data);
+  const buyerCookie = (reg.headers.get('set-cookie') || '').split(';')[0];
+  ok('registration sets a session cookie', buyerCookie.startsWith('bid='), buyerCookie);
+  const dupReg = await call('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'مكرر', email: 'buyer1@example.com', password: 'BuyerPass123' }),
+  });
+  ok('duplicate email blocked', dupReg.status === 409, dupReg.status);
+  const weakPw = await call('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'ضعيف', email: 'weak@example.com', password: '123' }),
+  });
+  ok('short password blocked', weakPw.status === 400, weakPw.status);
+
+  const meAnon = await call('/api/auth/me');
+  ok('account page needs a sign-in', meAnon.status === 401, meAnon.status);
+
+  const me1 = await call('/api/auth/me', {}, buyerCookie);
+  ok('signed-in buyer sees their account', me1.status === 200 && me1.data.customer.email === 'buyer1@example.com', me1.data);
+  ok('new account starts with no orders', Array.isArray(me1.data.orders) && me1.data.orders.length === 0, me1.data.orders && me1.data.orders.length);
+
+  // Guest order with the buyer's email is claimed by the account.
+  const guestOrder = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'مشتري تجريبي', phone: '01055556666', email: 'buyer1@example.com', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }),
+  });
+  ok('guest can still order without signing in', guestOrder.status === 200 && !!guestOrder.data.order, guestOrder.data);
+  const me2 = await call('/api/auth/me', {}, buyerCookie);
+  const claimed = (me2.data.orders || []).find((o) => o.code === guestOrder.data.order.code);
+  ok('guest order with the account email is claimed', !!claimed, me2.data.orders && me2.data.orders.map((o) => o.code));
+  ok('account order hides the proof image', !!claimed && claimed.proof === undefined && claimed.hasProof === undefined, claimed);
+
+  // Order placed while signed in belongs to the account.
+  const signedOrder = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'مشتري تجريبي', phone: '01055556666', email: 'buyer1@example.com', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }),
+  }, buyerCookie);
+  ok('signed-in buyer can order', signedOrder.status === 200, signedOrder.data);
+  const me3 = await call('/api/auth/me', {}, buyerCookie);
+  ok('order placed signed-in shows in the account', (me3.data.orders || []).some((o) => o.code === signedOrder.data.order.code));
+
+  // A second buyer must never see the first buyer's orders.
+  const reg2 = await call('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'مشتري تاني', email: 'buyer2@example.com', password: 'BuyerPass456' }),
+  });
+  const cookie2 = (reg2.headers.get('set-cookie') || '').split(';')[0];
+  const meOther = await call('/api/auth/me', {}, cookie2);
+  ok('second buyer sees an empty account', meOther.status === 200 && meOther.data.orders.length === 0, meOther.data.orders);
+  const noOrderApi = await call(`/api/orders/${signedOrder.data.order.code}`, {}, cookie2);
+  ok("second buyer cannot open another buyer's order", noOrderApi.status === 404 || noOrderApi.status === 401, noOrderApi.status);
+
+  const relogin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'buyer1@example.com', password: 'BuyerPass123' }) });
+  ok('buyer can sign in with email + password', relogin.status === 200 && !!relogin.data.customer, relogin.data);
+  const buyerBadLogin = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'buyer1@example.com', password: 'wrongpass1' }) });
+  ok('wrong buyer password rejected', buyerBadLogin.status === 401, buyerBadLogin.status);
+
   console.log('\n== settings ==');
   const set = await call('/api/admin/settings', {
     method: 'PUT',

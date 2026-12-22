@@ -18,6 +18,8 @@ const state = {
   sort: 'featured',
   selectedPayment: '',
   proof: '',
+  customer: null,
+  customerOrders: [],
   modalProduct: null,
   modalQty: 1,
 };
@@ -93,13 +95,28 @@ async function boot() {
     return;
   }
   loadCart();
+  await loadCustomer();
   renderChrome();
   renderCategories();
   renderFeatured();
   renderProducts();
   renderCart();
   bindEvents();
+  bindAccountEvents();
   route();
+}
+
+async function loadCustomer() {
+  try {
+    const data = await api('/api/auth/me');
+    state.customer = data.customer || null;
+    state.customerOrders = data.orders || [];
+  } catch {
+    state.customer = null;
+    state.customerOrders = [];
+  }
+  const link = $('#accountLink');
+  if (link) link.textContent = state.customer ? (state.customer.name || 'حسابي').split(' ')[0] : 'حسابي';
 }
 
 function renderChrome() {
@@ -414,6 +431,18 @@ function renderCheckout() {
     location.hash = '#/';
     return;
   }
+  if (state.customer) {
+    const form = $('#checkoutForm');
+    if (form) {
+      const set = (name, value) => {
+        const input = form.querySelector(`[name="${name}"]`);
+        if (input && !input.value && value) input.value = value;
+      };
+      set('customerName', state.customer.name);
+      set('phone', state.customer.phone);
+      set('email', state.customer.email);
+    }
+  }
   const subtotal = cartSubtotal();
   const shipping = shippingFor(subtotal);
   $('#summaryItems').innerHTML = state.cart.map((line) => {
@@ -620,6 +649,124 @@ function formatDate(iso) {
   }
 }
 
+/* -------------------------------- account -------------------------------- */
+
+function renderAccount() {
+  const authBox = $('#accountAuth');
+  const panel = $('#accountPanel');
+  if (!authBox || !panel) return;
+  const loggedIn = !!state.customer;
+  authBox.hidden = loggedIn;
+  panel.hidden = !loggedIn;
+  if (!loggedIn) return;
+
+  $('#accName').textContent = state.customer.name || 'حسابي';
+  $('#accEmail').textContent = state.customer.email || '';
+  const orders = state.customerOrders || [];
+  $('#accOrders').innerHTML = orders.length
+    ? orders.map((order) => `
+      <article class="acc-order">
+        <div class="acc-order-top">
+          <b>${esc(order.code)}</b>
+          <span class="pill">${esc(order.statusLabel || order.status)}</span>
+        </div>
+        <p class="muted small">${esc(new Date(order.createdAt).toLocaleString('ar-EG'))} — ${esc(fmt(order.total))}</p>
+        <ul class="acc-items">
+          ${order.items.map((item) => `<li>${esc(item.name)} × ${item.qty}</li>`).join('')}
+        </ul>
+        <button class="ghost-btn sm" type="button" data-track-order="${esc(order.code)}">تفاصيل وتتبع</button>
+      </article>`).join('')
+    : '<p class="muted">مفيش طلبات على الحساب ده لحد الآن.</p>';
+}
+
+async function afterBuyerAuth(data) {
+  state.customer = data.customer || null;
+  $('#accError').hidden = true;
+  await loadCustomer();
+  renderAccount();
+  if (location.hash.startsWith('#/account')) {
+    toast('تم تسجيل الدخول', 'ok');
+  }
+}
+
+function bindAccountEvents() {
+  document.addEventListener('click', async (event) => {
+    const tab = event.target.closest('[data-acc-tab]');
+    if (tab) {
+      const which = tab.dataset.accTab;
+      $$('.acc-tab').forEach((el) => el.classList.toggle('active', el === tab));
+      $('#accLoginForm').hidden = which !== 'login';
+      $('#accRegisterForm').hidden = which !== 'register';
+      $('#accError').hidden = true;
+      return;
+    }
+    const trackBtn = event.target.closest('[data-track-order]');
+    if (trackBtn) {
+      const code = trackBtn.dataset.trackOrder;
+      const input = $('#trackForm [name="code"]');
+      if (input) input.value = code;
+      const phone = $('#trackForm [name="phone"]');
+      if (phone && state.customer && state.customer.phone) phone.value = state.customer.phone;
+      location.hash = '#/track';
+      return;
+    }
+    if (event.target.closest('#accLogout')) {
+      try { await api('/api/auth/logout', { method: 'POST', body: '{}' }); } catch { /* ignore */ }
+      state.customer = null;
+      state.customerOrders = [];
+      await loadCustomer();
+      renderAccount();
+      toast('تم تسجيل الخروج');
+      return;
+    }
+  });
+
+  const loginForm = $('#accLoginForm');
+  if (loginForm) {
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(loginForm);
+      try {
+        const data = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email: fd.get('email'), password: fd.get('password') }),
+        });
+        loginForm.reset();
+        await afterBuyerAuth(data);
+      } catch (err) {
+        const box = $('#accError');
+        box.textContent = err.message;
+        box.hidden = false;
+      }
+    });
+  }
+
+  const registerForm = $('#accRegisterForm');
+  if (registerForm) {
+    registerForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const fd = new FormData(registerForm);
+      try {
+        const data = await api('/api/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: fd.get('name'),
+            email: fd.get('email'),
+            phone: fd.get('phone'),
+            password: fd.get('password'),
+          }),
+        });
+        registerForm.reset();
+        await afterBuyerAuth(data);
+      } catch (err) {
+        const box = $('#accError');
+        box.textContent = err.message;
+        box.hidden = false;
+      }
+    });
+  }
+}
+
 /* --------------------------------- router -------------------------------- */
 
 function showView(id) {
@@ -644,6 +791,12 @@ function route() {
         showSuccess(order, phone);
       } catch { /* ignore */ }
     }
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (hash.startsWith('#/account')) {
+    showView('view-account');
+    loadCustomer().then(renderAccount);
     window.scrollTo(0, 0);
     return;
   }

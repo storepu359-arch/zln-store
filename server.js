@@ -189,6 +189,150 @@ async function normalizeImage(value, field) {
   throw bad(`${field}: صورة غير صالحة`);
 }
 
+/** ---------------------------- buyer accounts ------------------------ */
+
+const BUYER_COOKIE = 'bid';
+
+function buyerToken(req) {
+  const cookies = parseCookies(req);
+  return cookies[BUYER_COOKIE] || '';
+}
+
+function currentCustomer(ctx) {
+  const session = auth.getCustomerSession(buyerToken(ctx.req));
+  if (!session) return null;
+  const state = db.getState();
+  return state.customers.find((c) => c.id === session.customerId) || null;
+}
+
+function customerPublic(customer) {
+  return {
+    id: customer.id,
+    name: customer.name,
+    email: customer.email,
+    phone: customer.phone,
+    createdAt: customer.createdAt,
+  };
+}
+
+/** A buyer only ever sees their own orders; the proof image stays admin-only. */
+function customerOrder(order) {
+  return {
+    id: order.id,
+    code: order.code,
+    status: order.status,
+    statusLabel: STATUS_LABELS[order.status],
+    items: order.items,
+    subtotal: order.subtotal,
+    shipping: order.shipping,
+    total: order.total,
+    paymentMethodName: order.paymentMethodName,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    history: order.history,
+    adminNote: order.adminNote,
+  };
+}
+
+function setBuyerCookie(res, token) {
+  const value = token
+    ? `${BUYER_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}`
+    : `${BUYER_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`;
+  const existing = res.getHeader('Set-Cookie');
+  const list = existing ? (Array.isArray(existing) ? existing : [existing]) : [];
+  res.setHeader('Set-Cookie', [...list, value]);
+}
+
+/** Guest orders placed with the same email belong to the account with that email. */
+function claimOrdersFor(customer) {
+  const state = db.getState();
+  const email = String(customer.email || '').toLowerCase();
+  let changed = false;
+  for (const order of state.orders) {
+    if (order.customerId) continue;
+    if (String(order.email || '').toLowerCase() !== email) continue;
+    order.customerId = customer.id;
+    changed = true;
+  }
+  if (changed) db.save();
+}
+
+function normalizeEmail(value, required = true) {
+  const email = str(value, 160, 'الإيميل').toLowerCase();
+  if (!email) {
+    if (required) throw bad('اكتب الإيميل');
+    return '';
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('الإيميل غير صحيح');
+  return email;
+}
+
+async function apiRegister(ctx) {
+  const state = db.getState();
+  const ip = clientIp(ctx.req);
+  if (auth.tooManyAttempts('buyer:' + ip)) throw new HttpError(429, 'محاولات كتير. استنى شوية وحاول تاني.');
+  const name = requireStr(ctx.body.name, 80, 'الاسم', 2);
+  const email = normalizeEmail(ctx.body.email);
+  const password = String(ctx.body.password || '');
+  if (password.length < 8) throw bad('كلمة المرور لازم 8 حروف على الأقل');
+  const phone = normalizePhone(ctx.body.phone || '');
+  if (phone && (phone.length < 8 || phone.length > 15)) throw bad('رقم الموبايل غير صحيح');
+  if (state.customers.some((c) => c.email.toLowerCase() === email)) {
+    throw new HttpError(409, 'فيه حساب بالإيميل ده بالفعل. سجّل دخول.');
+  }
+  const customer = {
+    id: db.uid('c_'),
+    name,
+    email,
+    phone,
+    passwordHash: auth.hashPassword(password),
+    createdAt: db.nowIso(),
+    lastLoginAt: '',
+  };
+  state.customers.push(customer);
+  db.save();
+  claimOrdersFor(customer);
+  setBuyerCookie(ctx.res, auth.createCustomerSession(customer.id));
+  return { customer: customerPublic(customer) };
+}
+
+async function apiBuyerLogin(ctx) {
+  const state = db.getState();
+  const ip = clientIp(ctx.req);
+  if (auth.tooManyAttempts('buyer:' + ip)) throw new HttpError(429, 'محاولات كتير غلط. استنى 15 دقيقة وحاول تاني.');
+  const email = normalizeEmail(ctx.body.email);
+  const password = String(ctx.body.password || '');
+  const customer = state.customers.find((c) => c.email.toLowerCase() === email);
+  if (!customer || !auth.verifyPassword(password, customer.passwordHash)) {
+    auth.noteFailedLogin('buyer:' + ip);
+    throw new HttpError(401, 'الإيميل أو كلمة المرور غلط');
+  }
+  auth.clearLoginAttempts('buyer:' + ip);
+  customer.lastLoginAt = db.nowIso();
+  db.save();
+  claimOrdersFor(customer);
+  setBuyerCookie(ctx.res, auth.createCustomerSession(customer.id));
+  return { customer: customerPublic(customer) };
+}
+
+function apiBuyerLogout(ctx) {
+  auth.destroyCustomerSession(buyerToken(ctx.req));
+  setBuyerCookie(ctx.res, '');
+  return { ok: true };
+}
+
+/** The account page: my profile + my orders only. */
+function apiBuyerMe(ctx) {
+  const customer = currentCustomer(ctx);
+  if (!customer) throw new HttpError(401, 'لازم تسجل دخول');
+  const state = db.getState();
+  const orders = state.orders
+    .filter((o) => o.customerId === customer.id)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    .map(customerOrder);
+  return { customer: customerPublic(customer), orders };
+}
+
 /* ------------------------------------------------------------------ */
 /* Admin bootstrap                                                     */
 /* ------------------------------------------------------------------ */
@@ -277,9 +421,15 @@ async function apiCreateOrder(ctx) {
   const freeOver = Number(settings.freeShippingOver) || 0;
   if (freeOver > 0 && subtotal >= freeOver) shipping = 0;
 
+  const buyer = currentCustomer(ctx);
+  const accountForEmail = email
+    ? state.customers.find((c) => c.email.toLowerCase() === email.toLowerCase())
+    : null;
+
   const order = {
     id: db.uid('o_'),
     code: db.orderCode(),
+    customerId: buyer ? buyer.id : (accountForEmail ? accountForEmail.id : ''),
     customerName,
     phone,
     email,
@@ -822,6 +972,10 @@ function apiUpload(ctx) {
 const routes = [
   { method: 'GET', path: '/api/bootstrap', handler: apiBootstrap },
   { method: 'POST', path: '/api/orders', handler: apiCreateOrder },
+  { method: 'POST', path: '/api/auth/register', handler: apiRegister },
+  { method: 'POST', path: '/api/auth/login', handler: apiBuyerLogin },
+  { method: 'POST', path: '/api/auth/logout', handler: apiBuyerLogout },
+  { method: 'GET', path: '/api/auth/me', handler: apiBuyerMe },
   { method: 'GET', path: '/api/orders/track', handler: apiTrackOrder },
   { method: 'POST', path: '/api/admin/login', handler: apiLogin },
   { method: 'POST', path: '/api/admin/logout', handler: apiLogout, admin: true },
