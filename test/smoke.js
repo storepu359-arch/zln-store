@@ -152,7 +152,7 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
     body: JSON.stringify({ customerName: 'English buyer', phone: '+971 50 999 8877', telegram: '@english_buyer', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }),
   });
   ok('an order completes with the store in English', enOrder.status === 200 && !!enOrder.data.order, enOrder.data);
-  const enBad = await call('/api/orders', { method: 'POST', headers: { 'x-lang': 'en' }, body: JSON.stringify({ customerName: 'x', phone: '1', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }) });
+  const enBad = await call('/api/orders', { method: 'POST', headers: { 'x-lang': 'en' }, body: JSON.stringify({ customerName: 'English buyer', phone: '1', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }) });
   ok('an English checkout gets an English validation error', enBad.status === 400 && enBad.data.error === 'That mobile number is not valid', enBad.data);
 
   const withTg = await call('/api/admin/state', {}, cookie);
