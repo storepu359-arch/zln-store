@@ -567,7 +567,6 @@ async function submitOrder(event) {
     phone: form.phone.value.trim(),
     email: form.email.value.trim(),
     telegram: form.telegram ? form.telegram.value.trim() : '',
-    address: form.address.value.trim(),
     note: form.note.value.trim(),
     paymentMethodId: state.selectedPayment,
     proof: state.proof,

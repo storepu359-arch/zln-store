@@ -109,7 +109,6 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
       phone: '01099998888',
       telegram: '@ahmed_test',
       email: 'test@example.com',
-      address: 'الإسكندرية',
       note: 'اختبار',
       paymentMethodId: state.data.paymentMethods[0].id,
       proof: PROOF,

@@ -456,7 +456,6 @@ function openOrder(id) {
         ? `<a href="https://t.me/${esc(order.telegram)}" target="_blank" rel="noopener">@${esc(order.telegram)} ↗</a>`
         : '—'}</div></div>
       <div class="detail-item"><div class="k">الإيميل</div><div class="v">${esc(order.email || '—')}</div></div>
-      <div class="detail-item"><div class="k">العنوان</div><div class="v">${esc(order.address || '—')}</div></div>
       <div class="detail-item"><div class="k">طريقة الدفع</div><div class="v">${esc(order.paymentMethodName || '—')}</div></div>
       <div class="detail-item"><div class="k">تاريخ الطلب</div><div class="v">${esc(fmtDate(order.createdAt))}</div></div>
     </div>

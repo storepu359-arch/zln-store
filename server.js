@@ -825,7 +825,6 @@ async function apiCreateOrder(ctx) {
   if (phone.length < 8 || phone.length > 15) throw bad('رقم الموبايل غير صحيح');
   const email = str(body.email, 120, 'الإيميل');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('الإيميل غير صحيح');
-  const address = str(body.address, 200, 'العنوان');
   const note = str(body.note, 600, 'الملاحظات');
   const telegram = normalizeTelegramHandle(body.telegram);
 
@@ -877,7 +876,6 @@ async function apiCreateOrder(ctx) {
     phone,
     telegram,
     email,
-    address,
     note,
     items,
     subtotal,
