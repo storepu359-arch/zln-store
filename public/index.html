@@ -345,10 +345,10 @@
   </nav>
 
   <div class="fab-stack" id="fabStack">
-    <a class="wa-fab tg-fab" id="tgFab" href="#" target="_blank" rel="noopener" aria-label="تليجرام" hidden>
+    <a class="wa-fab tg-fab" id="tgFab" href="#" target="_blank" rel="noopener" aria-label="تليجرام" data-i18n-aria="contact.telegram" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 4.3 2.9 11.4c-1 .4-1 1.5 0 1.8l4.6 1.5 1.7 5.2c.3.9 1 1.1 1.7.4l2.5-2.4 4.6 3.4c.8.6 1.6.2 1.8-.8l3-13.9c.2-1-.6-1.7-1.3-1.3z"></path><path d="m8.6 14.4 9.3-6.6-7.2 7.5-.3 3.1z"></path></svg>
     </a>
-    <a class="wa-fab" id="waFab" href="#" target="_blank" rel="noopener" aria-label="واتساب">
+    <a class="wa-fab" id="waFab" href="#" target="_blank" rel="noopener" aria-label="واتساب" data-i18n-aria="contact.whatsapp">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3z"></path><path d="M8.6 8.4c.2-.5.4-.5.7-.5h.5c.2 0 .4 0 .5.4l.7 1.6c.1.2 0 .4-.1.5l-.4.5c-.1.2-.2.3 0 .6.3.5.8 1.1 1.4 1.5.5.3.8.4 1 .2l.5-.4c.2-.2.4-.1.6 0l1.4.8c.3.1.4.2.4.4 0 .2-.1 1-.6 1.4-.5.4-1.1.6-1.7.5-1.9-.4-4.6-2.9-5.2-4.9-.2-.6 0-1.3.2-1.6z"></path></svg>
     </a>
   </div>
@@ -370,7 +370,7 @@
 
   <!-- Product modal -->
   <div class="modal-overlay" id="productOverlay" hidden></div>
-  <div class="modal" id="productModal" role="dialog" aria-modal="true" aria-label="تفاصيل المنتج" hidden>
+  <div class="modal" id="productModal" role="dialog" aria-modal="true" aria-label="تفاصيل المنتج" data-i18n-aria="product.details" hidden>
     <button class="icon-x modal-x" id="productClose" type="button" aria-label="إغلاق" data-i18n-aria="product.close">✕</button>
     <div class="modal-media" id="modalMedia"></div>
     <div class="modal-body">
@@ -383,7 +383,7 @@
         <span data-i18n="product.qty">الكمية</span>
         <div class="qty">
           <button type="button" id="qtyMinus">−</button>
-          <input id="qtyValue" value="1" inputmode="numeric" aria-label="الكمية">
+          <input id="qtyValue" value="1" inputmode="numeric" aria-label="الكمية" data-i18n-aria="product.qty">
           <button type="button" id="qtyPlus">+</button>
         </div>
       </div>

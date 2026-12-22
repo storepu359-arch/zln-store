@@ -71,6 +71,7 @@
     'product.descDefault': { ar: 'منتج رقمي بيتسلّم بعد تأكيد الدفع.', en: 'A digital product delivered after payment is confirmed.' },
     'product.qty': { ar: 'الكمية', en: 'Quantity' },
     'product.close': { ar: 'إغلاق', en: 'Close' },
+    'product.details': { ar: 'تفاصيل المنتج', en: 'Product details' },
     'product.less': { ar: 'أقل', en: 'Fewer' },
     'product.more': { ar: 'أكتر', en: 'More' },
     'product.remove': { ar: 'احذف', en: 'Remove' },
