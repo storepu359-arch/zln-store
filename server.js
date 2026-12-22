@@ -408,6 +408,7 @@ function notifyOwnerOfOrder(order, req) {
       }
       state.settings.telegramLastAlertAt = db.nowIso();
       state.settings.telegramLastAlertCode = order.code;
+      state.settings.telegramLastAlertMessageId = (res.result && res.result.message_id) || '';
       db.save();
     })
     .catch((err) => console.error('telegram alert failed:', err.message));
@@ -469,6 +470,7 @@ async function apiTelegramStatus(ctx) {
     linkedAt: s.telegramLinkedAt || '',
     lastAlertAt: s.telegramLastAlertAt || '',
     lastAlertCode: s.telegramLastAlertCode || '',
+    lastAlertMessageId: s.telegramLastAlertMessageId || '',
     webhook: info,
   };
 }
