@@ -159,10 +159,11 @@ function decodeDataUrl(dataUrl) {
 
 /** Catalog images are public (they are shown on the storefront). */
 function savePublicImage(dataUrl) {
+  // Catalog images are stored inline in the state (data URL) so they persist
+  // across restarts on hosts with an ephemeral disk.
   const { ext, buffer } = decodeDataUrl(dataUrl);
-  const name = 'u_' + crypto.randomBytes(8).toString('hex') + '.' + ext;
-  fs.writeFileSync(path.join(db.UPLOAD_DIR, name), buffer);
-  return '/uploads/' + name;
+  const mime = Object.keys(IMAGE_TYPES).find((k) => IMAGE_TYPES[k] === ext) || 'image/jpeg';
+  return `data:${mime};base64,${buffer.toString('base64')}`;
 }
 
 /** Payment proofs are private: they live outside the public folder and are only
