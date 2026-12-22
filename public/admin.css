@@ -350,7 +350,11 @@ table.data tr:hover td { background: rgba(255, 255, 255, 0.02); }
   .panel-head .btn { flex: 1; }
   .toolbar { flex-wrap: wrap; gap: 8px; }
   .toolbar > * { min-width: 0; }
-  table.data { font-size: 12.5px; min-width: 520px; }
+  table.data { font-size: 12.5px; min-width: 620px; }
+  /* rows stay readable: the table scrolls inside its own container instead of
+     squeezing every cell into a few characters per line */
+  table.data th, table.data td { white-space: nowrap; }
+  table.data td:nth-child(2) { white-space: normal; min-width: 170px; }
   .thumb { width: 34px; height: 34px; }
 
   /* the product/order form becomes a full-screen sheet instead of a floating
