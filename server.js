@@ -655,13 +655,20 @@ async function apiTelegramConnect(ctx) {
 
 async function apiTelegramTest(ctx) {
   const s = db.getState().settings;
-  if (!s.telegramChatId) throw bad('الشات مش مربوط. افتح البوت وابعت /start الأول');
-  const res = await telegram.sendMessage(
-    s.telegramChatId,
-    `✅ رسالة تجريبية من ${telegram.escapeHtml(s.siteName || 'المتجر')} — الإشعارات شغالة.`
-  );
-  if (!res.ok) throw bad('تليجرام رفض الرسالة: ' + (res.description || 'خطأ غير معروف'));
-  return { ok: true, messageId: (res.result && res.result.message_id) || null };
+  const targets = telegramTargets().filter((t) => t.enabled !== false);
+  if (!targets.length) throw bad('مفيش شات مربوط. افتح البوت وابعت /start أو ضيف البوت لمجموعة.');
+  const text = `✅ رسالة تجريبية من ${telegram.escapeHtml(s.siteName || 'المتجر')} — الإشعارات شغالة.`;
+  const results = await Promise.all(targets.map((t) => telegram.sendMessage(t.id, text)));
+  const failed = results.filter((r) => !r || !r.ok);
+  if (failed.length === results.length) {
+    throw bad('تليجرام رفض الرسالة: ' + ((failed[0] && failed[0].description) || 'خطأ غير معروف'));
+  }
+  return {
+    ok: true,
+    sent: results.length - failed.length,
+    failed: failed.length,
+    messageId: (results[0] && results[0].result && results[0].result.message_id) || null,
+  };
 }
 
 function apiTelegramTargetToggle(ctx) {

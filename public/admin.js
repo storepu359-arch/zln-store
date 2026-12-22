@@ -260,8 +260,8 @@ async function telegramAction(action) {
       return res;
     }
     if (action === 'test') {
-      await api('/api/admin/telegram/test', { method: 'POST', body: '{}' });
-      toast('تم إرسال رسالة تجريبية');
+      const sent = await api('/api/admin/telegram/test', { method: 'POST', body: '{}' });
+      toast(sent && sent.failed ? `وصلت لـ ${sent.sent} وجهة، وفشلت ${sent.failed}` : 'تم إرسال رسالة تجريبية لكل الوجهات');
       return;
     }
     if (action === 'unlink') {
