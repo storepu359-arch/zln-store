@@ -195,6 +195,14 @@
     'checkout.pickMethod': { ar: 'اختار طريقة الدفع', en: 'Choose a payment method' },
     'checkout.trackHint': { ar: 'تابع طلبك في أي وقت من صفحة تتبع الطلب بالكود والرقم.', en: 'You can follow your order any time from the tracking page with your code and number.' },
     'cart.qty': { ar: 'الكمية', en: 'Quantity' },
+
+    'op.title': { ar: 'تفاصيل الطلب', en: 'Order details' },
+    'op.loading': { ar: 'جاري تحميل الطلب…', en: 'Loading your order…' },
+    'op.notFound': { ar: 'الطلب مش موجود أو اللينك انتهى', en: 'This order was not found, or the link has expired' },
+    'op.order': { ar: 'طلب {code}', en: 'Order {code}' },
+    'op.customer': { ar: 'العميل', en: 'Customer' },
+    'op.history': { ar: 'سجل الطلب', en: 'Order history' },
+    'op.viewStore': { ar: 'زيارة المتجر', en: 'Visit the store' },
     'cart.remove': { ar: 'احذف', en: 'Remove' },
   };
 
@@ -244,6 +252,9 @@
     });
     scope.querySelectorAll('[data-i18n-aria]').forEach((el) => {
       el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    });
+    scope.querySelectorAll('[data-i18n-alt]').forEach((el) => {
+      el.setAttribute('alt', t(el.dataset.i18nAlt));
     });
     const desc = document.querySelector('meta[name="description"]');
     if (desc) desc.setAttribute('content', t('doc.description'));

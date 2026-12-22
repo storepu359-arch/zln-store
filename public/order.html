@@ -8,41 +8,80 @@
 </head>
 <body>
   <main class="wrap narrow" style="padding:24px 16px 60px">
+    <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+      <button class="ghost-btn lang-btn" id="langBtn" type="button">English</button>
+    </div>
     <div class="card" id="orderCard">
-      <p class="muted">جاري تحميل الطلب…</p>
+      <p class="muted" data-i18n="op.loading">جاري تحميل الطلب…</p>
     </div>
   </main>
+  <script src="/i18n.js"></script>
   <script>
     const $ = (s) => document.querySelector(s);
     const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const parts = location.pathname.split('/').filter(Boolean); // order/:id
     const id = parts[1] || '';
     const token = new URLSearchParams(location.search).get('t') || '';
+    let order = null;
+    let loadError = '';
+
+    function statusLabel(status) {
+      const key = 'status.' + status;
+      const text = t(key);
+      return text === key ? status : text;
+    }
+
+    function render() {
+      applyDocumentLang();
+      const btn = $('#langBtn');
+      if (btn) btn.textContent = t('lang.switch');
+      if (loadError) {
+        $('#orderCard').innerHTML = `<p class="muted">${esc(loadError)}</p>`;
+        return;
+      }
+      if (!order) {
+        $('#orderCard').innerHTML = `<p class="muted">${esc(t('op.loading'))}</p>`;
+        return;
+      }
+      const o = order;
+      const locale = getLang() === 'en' ? 'en-GB' : 'ar-EG';
+      document.title = `${t('op.order', { code: o.code })} — Z-LN Store`;
+      $('#orderCard').innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <h2 style="margin:0">${esc(t('op.order', { code: o.code }))}</h2>
+          <span class="status-pill ${esc(o.status)}">${esc(statusLabel(o.status))}</span>
+        </div>
+        <p class="muted small" style="margin:10px 0 16px">${esc(new Date(o.createdAt).toLocaleString(locale))}</p>
+        <div class="summary-items">
+          ${o.items.map((i) => `<div class="summary-item"><span class="si-name">${esc(pickLang(i, 'name'))} <span class="si-qty">× ${i.qty}</span></span><span class="si-price">${esc(i.price * i.qty)}</span></div>`).join('')}
+        </div>
+        <div class="summary-row total"><span>${esc(t('summary.total'))}</span><b>${esc(o.total)}</b></div>
+        <p class="muted small" style="margin-top:14px">${esc(t('op.customer'))}: ${esc(o.customerName)} — ${esc(o.phone)}</p>
+        ${o.paymentMethodName ? `<p class="muted small">${esc(t('order.paymentMethod'))}: ${esc(o.paymentMethodName)}</p>` : ''}
+        <h3 style="font-size:14px;margin:18px 0 8px">${esc(t('op.history'))}</h3>
+        <ul class="muted small" style="padding-inline-start:18px">
+          ${(o.history || []).map((h) => `<li>${esc(new Date(h.at).toLocaleString(locale))} — ${esc(statusLabel(h.status))} ${h.by ? '(' + esc(h.by) + ')' : ''}</li>`).join('')}
+        </ul>`;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      render();
+      const btn = $('#langBtn');
+      if (btn) btn.addEventListener('click', () => setLang(getLang() === 'ar' ? 'en' : 'ar'));
+      render();
+    });
+
+    window.onLangChange = render;
 
     fetch(`/api/public/order/${encodeURIComponent(id)}?t=${encodeURIComponent(token)}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('الطلب مش موجود أو اللينك انتهى'))))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(t('op.notFound')))))
       .then((data) => {
-        const o = data.order;
-        document.title = `طلب ${o.code} — Z-LN Store`;
-        $('#orderCard').innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-            <h2 style="margin:0">طلب ${esc(o.code)}</h2>
-            <span class="status-pill ${esc(o.status)}">${esc(o.statusLabel)}</span>
-          </div>
-          <p class="muted small" style="margin:10px 0 16px">${esc(new Date(o.createdAt).toLocaleString('ar-EG'))}</p>
-          <div class="summary-items">
-            ${o.items.map((i) => `<div class="summary-item"><span class="si-name">${esc(i.name)} <span class="si-qty">× ${i.qty}</span></span><span class="si-price">${esc(i.price * i.qty)}</span></div>`).join('')}
-          </div>
-          <div class="summary-row total"><span>الإجمالي</span><b>${esc(o.total)}</b></div>
-          <p class="muted small" style="margin-top:14px">العميل: ${esc(o.customerName)} — ${esc(o.phone)}</p>
-          ${o.paymentMethodName ? `<p class="muted small">طريقة الدفع: ${esc(o.paymentMethodName)}</p>` : ''}
-          <h3 style="font-size:14px;margin:18px 0 8px">سجل الطلب</h3>
-          <ul class="muted small" style="padding-inline-start:18px">
-            ${(o.history || []).map((h) => `<li>${esc(new Date(h.at).toLocaleString('ar-EG'))} — ${esc(h.status)} ${h.by ? '(' + esc(h.by) + ')' : ''}</li>`).join('')}
-          </ul>`;
+        order = data.order;
+        render();
       })
       .catch((err) => {
-        $('#orderCard').innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+        loadError = err.message;
+        render();
       });
   </script>
 </body>

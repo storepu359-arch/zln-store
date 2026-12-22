@@ -54,6 +54,15 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   const productB = boot.data.products[1];
   const stockA = productA.stock;
 
+  console.log('\n== language layer ==');
+  ok('products carry an English name', (boot.data.products[0] || {}).nameEn && boot.data.products[0].nameEn.length > 2, boot.data.products[0] && boot.data.products[0].nameEn);
+  ok('categories carry an English name', (boot.data.categories[0] || {}).nameEn && boot.data.categories[0].nameEn.length > 2, boot.data.categories[0] && boot.data.categories[0].nameEn);
+  ok('English description seeded', Boolean((boot.data.products[0] || {}).descriptionEn));
+  const enError = await call('/api/auth/login', { method: 'POST', headers: { 'x-lang': 'en' }, body: JSON.stringify({ email: 'nobody@example.com', password: 'whatever1' }) });
+  ok('errors come back in English when asked', enError.status === 401 && enError.data.error === 'Wrong email or password', enError.data);
+  const arError = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'nobody@example.com', password: 'whatever1' }) });
+  ok('errors stay Arabic by default', arError.status === 401 && /[\u0600-\u06FF]/.test(arError.data.error), arError.data);
+
   console.log('\n== ordering is blocked until a payment route is configured ==');
   const blocked = await call('/api/orders', {
     method: 'POST',
@@ -95,6 +104,17 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   const publicAfter = await call('/api/bootstrap');
   ok('active method now public', publicAfter.data.paymentMethods.length === 1);
 
+  const bilingual = await call(`/api/admin/products/${productA.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ nameEn: 'English product name', descriptionEn: 'English description' }),
+  }, cookie);
+  ok('admin can set the English name', bilingual.status === 200 && bilingual.data.product.nameEn === 'English product name', bilingual.data && bilingual.data.product && bilingual.data.product.nameEn);
+  const afterBilingual = await call('/api/bootstrap');
+  ok('the storefront receives both names', (afterBilingual.data.products.find((p) => p.id === productA.id) || {}).nameEn === 'English product name');
+  ok('the Arabic name is untouched', (afterBilingual.data.products.find((p) => p.id === productA.id) || {}).name === productA.name);
+  const fallback = await call(`/api/admin/products/${productB.id}`, { method: 'PUT', body: JSON.stringify({ nameEn: '' }) }, cookie);
+  ok('English name can be cleared for the fallback', fallback.status === 200 && fallback.data.product.nameEn === '', fallback.data && fallback.data.product);
+
   console.log('\n== order flow ==');
   const badOrder = await call('/api/orders', {
     method: 'POST',
@@ -125,6 +145,15 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 
   const afterOrder = await call('/api/bootstrap');
   ok('stock decremented', afterOrder.data.products.find((p) => p.id === productA.id).stock === stockA - 2);
+
+  const enOrder = await call('/api/orders', {
+    method: 'POST',
+    headers: { 'x-lang': 'en' },
+    body: JSON.stringify({ customerName: 'English buyer', phone: '+971 50 999 8877', telegram: '@english_buyer', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }),
+  });
+  ok('an order completes with the store in English', enOrder.status === 200 && !!enOrder.data.order, enOrder.data);
+  const enBad = await call('/api/orders', { method: 'POST', headers: { 'x-lang': 'en' }, body: JSON.stringify({ customerName: 'x', phone: '1', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }) });
+  ok('an English checkout gets an English validation error', enBad.status === 400 && enBad.data.error === 'That mobile number is not valid', enBad.data);
 
   const withTg = await call('/api/admin/state', {}, cookie);
   const savedOrder = (withTg.data.orders || []).find((o) => o.code === order.code);

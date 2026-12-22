@@ -542,7 +542,8 @@ function openProductForm(id) {
   const body = `
     <form data-form="product" data-id="${product ? esc(product.id) : ''}">
       <div class="form-grid">
-        <label class="field span2"><span>اسم المنتج</span><input name="name" required maxlength="120" value="${esc(value('name'))}"></label>
+        <label class="field span2"><span>اسم المنتج (عربي)</span><input name="name" required maxlength="120" value="${esc(value('name'))}"></label>
+        <label class="field span2"><span>اسم المنتج (إنجليزي — اختياري)</span><input name="nameEn" maxlength="120" value="${esc(value('nameEn'))}" placeholder="Product name in English"></label>
         <label class="field"><span>القسم</span>
           <select name="categoryId">
             ${S.categories.map((c) => `<option value="${esc(c.id)}" ${value('categoryId') === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
@@ -564,7 +565,8 @@ function openProductForm(id) {
             <input type="hidden" name="image" value="${esc(value('image'))}">
           </div>
         </div>
-        <label class="field span2"><span>الوصف</span><textarea name="description" rows="4" maxlength="2000">${esc(value('description'))}</textarea></label>
+        <label class="field span2"><span>الوصف (عربي)</span><textarea name="description" rows="4" maxlength="2000">${esc(value('description'))}</textarea></label>
+        <label class="field span2"><span>الوصف (إنجليزي — اختياري)</span><textarea name="descriptionEn" rows="4" maxlength="2000" placeholder="Description in English">${esc(value('descriptionEn'))}</textarea></label>
         <label class="check span2"><input type="checkbox" name="featured" ${value('featured') ? 'checked' : ''}> منتج مميز (يظهر في «الأكثر طلبًا»)</label>
         <label class="check span2"><input type="checkbox" name="active" ${value('active', true) ? 'checked' : ''}> ظاهر في المتجر</label>
       </div>
@@ -581,8 +583,10 @@ async function saveProduct(form) {
   const id = form.dataset.id;
   const payload = {
     name: fd.get('name'),
+    nameEn: fd.get('nameEn') || '',
     categoryId: fd.get('categoryId'),
     description: fd.get('description'),
+    descriptionEn: fd.get('descriptionEn') || '',
     price: Number(fd.get('price')),
     oldPrice: Number(fd.get('oldPrice')) || 0,
     stock: Number(fd.get('stock')) || 0,
@@ -639,7 +643,8 @@ function openCategoryForm(id) {
   const body = `
     <form data-form="category" data-id="${cat ? esc(cat.id) : ''}">
       <div class="form-grid">
-        <label class="field span2"><span>اسم القسم</span><input name="name" required maxlength="60" value="${esc(v('name'))}"></label>
+        <label class="field span2"><span>اسم القسم (عربي)</span><input name="name" required maxlength="60" value="${esc(v('name'))}"></label>
+        <label class="field span2"><span>اسم القسم (إنجليزي — اختياري)</span><input name="nameEn" maxlength="60" value="${esc(v('nameEn'))}" placeholder="Category name in English"></label>
         <label class="field"><span>أيقونة (إيموجي)</span><input name="icon" maxlength="4" value="${esc(v('icon', '🏷️'))}"></label>
         <label class="field"><span>لون القسم</span><input name="color" type="color" value="${esc(v('color', '#7c5cff'))}" style="height:44px;padding:4px"></label>
         <label class="field"><span>الترتيب</span><input name="sort" type="number" min="0" step="1" value="${esc(v('sort', S.categories.length + 1))}"></label>
@@ -659,6 +664,7 @@ async function saveCategory(form) {
   const id = form.dataset.id;
   const payload = {
     name: fd.get('name'),
+    nameEn: fd.get('nameEn') || '',
     icon: fd.get('icon'),
     color: fd.get('color'),
     sort: Number(fd.get('sort')) || 0,

@@ -111,6 +111,57 @@ function str(value, max, field) {
   return out;
 }
 
+
+/* -------------------------- buyer-side messages --------------------- */
+/*
+ * The API speaks Arabic. The buyer side can be in English, so the messages a
+ * buyer can actually hit are translated here; anything else falls back to the
+ * Arabic text rather than showing a blank or a key.
+ */
+const ERROR_EN = {
+  'السلة فاضية': 'Your cart is empty',
+  'اختار طريقة دفع صحيحة': 'Choose a valid payment method',
+  'ارفع صورة إثبات الدفع': 'Upload your payment proof',
+  'رقم الموبايل غير صحيح': 'That mobile number is not valid',
+  'الإيميل غير صحيح': 'That email is not valid',
+  'منتج غير معروف في السلة': 'Unknown product in your cart',
+  'منتج في السلة مش متاح': 'A product in your cart is no longer available',
+  'كمية غير صحيحة': 'That quantity is not valid',
+  'عدد المنتجات في الطلب كبير': 'Too many items in one order',
+  'اسم تليجرام غير صحيح (مثال: zlnstore أو +9715…)': 'That Telegram username is not valid',
+  'اكتب كود الطلب ورقم الموبايل': 'Enter your order code and mobile number',
+  'مفيش طلب بالكود والرقم دول': 'No order matches that code and number',
+  'فيه حساب بالإيميل ده بالفعل. سجّل دخول.': 'An account already uses this email. Sign in instead.',
+  'الإيميل أو كلمة المرور غلط': 'Wrong email or password',
+  'كلمة المرور لازم 8 حروف على الأقل': 'The password needs at least 8 characters',
+  'لازم تسجل دخول': 'Please sign in first',
+  'الاسم مطلوب': 'Your name is required',
+  'الإيميل مطلوب': 'Your email is required',
+  'محاولات كتير. استنى شوية وحاول تاني.': 'Too many attempts. Wait a moment and try again.',
+  'محاولات كتير غلط. استنى 15 دقيقة وحاول تاني.': 'Too many wrong attempts. Wait 15 minutes and try again.',
+  'طلبات كتير من نفس الجهاز. حاول بعد شوية.': 'Too many orders from this device. Try again shortly.',
+  'حصل خطأ غير متوقع': 'Something unexpected went wrong',
+  'الطلب مش موجود': 'Order not found',
+};
+
+function wantsEnglish(req) {
+  const header = String((req.headers && req.headers['x-lang']) || '').toLowerCase();
+  if (header) return header.startsWith('en');
+  const query = String((req.url || '')).toLowerCase();
+  return query.includes('lang=en');
+}
+
+function translateError(message, req) {
+  const text = String(message || '');
+  if (!text || !wantsEnglish(req)) return text;
+  if (ERROR_EN[text]) return ERROR_EN[text];
+  const stock = text.match(/^الكمية المتاحة من «(.+)» هي (\d+) بس$/);
+  if (stock) return `Only ${stock[2]} of “${stock[1]}” are in stock`;
+  const missing = text.match(/^(.+) مطلوب$/);
+  if (missing && ERROR_EN[missing[1] + ' مطلوب']) return ERROR_EN[missing[1] + ' مطلوب'];
+  return text;
+}
+
 function requireStr(value, max, field, min = 1) {
   const out = str(value, max, field);
   if (out.length < min) throw bad(`${field} مطلوب`);
@@ -854,7 +905,14 @@ async function apiCreateOrder(ctx) {
     const product = state.products.find((p) => p.id === productId && p.active !== false);
     if (!product) throw bad('منتج في السلة مش متاح');
     if (product.stock < qty) throw bad(`الكمية المتاحة من «${product.name}» هي ${product.stock} بس`);
-    items.push({ productId: product.id, name: product.name, price: product.price, qty, image: product.image });
+    items.push({
+      productId: product.id,
+      name: product.name,
+      nameEn: product.nameEn || '',
+      price: product.price,
+      qty,
+      image: product.image,
+    });
   }
 
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -1099,8 +1157,10 @@ async function apiCreateProduct(ctx) {
   const product = {
     id: db.uid('p_'),
     name: requireStr(b.name, 120, 'اسم المنتج', 2),
+    nameEn: str(b.nameEn, 120, 'Product name (English)'),
     categoryId: category.id,
     description: str(b.description, 2000, 'الوصف'),
+    descriptionEn: str(b.descriptionEn, 2000, 'Description (English)'),
     price: numberIn(b.price, 0, 1000000, 'السعر'),
     oldPrice: b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0,
     stock: Math.round(numberIn(b.stock, 0, 100000, 'المخزون')),
@@ -1124,7 +1184,9 @@ async function apiUpdateProduct(ctx) {
     const category = findOrThrow(state.categories, String(b.categoryId), 'القسم');
     product.categoryId = category.id;
   }
+  if (b.nameEn !== undefined) product.nameEn = str(b.nameEn, 120, 'Product name (English)');
   if (b.description !== undefined) product.description = str(b.description, 2000, 'الوصف');
+  if (b.descriptionEn !== undefined) product.descriptionEn = str(b.descriptionEn, 2000, 'Description (English)');
   if (b.price !== undefined) product.price = numberIn(b.price, 0, 1000000, 'السعر');
   if (b.oldPrice !== undefined) product.oldPrice = b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0;
   if (b.stock !== undefined) product.stock = Math.round(numberIn(b.stock, 0, 100000, 'المخزون'));
@@ -1152,6 +1214,7 @@ async function apiCreateCategory(ctx) {
   const category = {
     id: db.uid('c_'),
     name,
+    nameEn: str(b.nameEn, 60, 'Category name (English)'),
     slug: str(b.slug, 40, 'الرابط') || slugify(name),
     icon: str(b.icon, 8, 'الأيقونة') || '🏷️',
     color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? b.color : '#7c5cff',
@@ -1169,6 +1232,7 @@ async function apiUpdateCategory(ctx) {
   const category = findOrThrow(state.categories, ctx.params.id, 'القسم');
   const b = ctx.body || {};
   if (b.name !== undefined) category.name = requireStr(b.name, 60, 'اسم القسم', 2);
+  if (b.nameEn !== undefined) category.nameEn = str(b.nameEn, 60, 'Category name (English)');
   if (b.slug !== undefined) category.slug = str(b.slug, 40, 'الرابط') || category.slug;
   if (b.icon !== undefined) category.icon = str(b.icon, 8, 'الأيقونة');
   if (b.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(b.color))) category.color = b.color;
@@ -1666,7 +1730,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     const status = err.status || 500;
     if (status >= 500) console.error('[api]', pathname, err);
-    json(res, status, { error: err.message || 'حصل خطأ غير متوقع' });
+    json(res, status, { error: translateError(err.message || 'حصل خطأ غير متوقع', req) });
   } finally {
     if (process.env.LOG_REQUESTS) console.log(req.method, pathname, res.statusCode, Date.now() - started + 'ms');
   }

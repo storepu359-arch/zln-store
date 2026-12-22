@@ -27,13 +27,14 @@
 
       <div class="hdr-search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
-        <input id="searchTop" class="js-search" type="search" placeholder="دوّر على منتج أو خدمة…" aria-label="بحث في المتجر">
+        <input id="searchTop" class="js-search" type="search" placeholder="دوّر على منتج أو خدمة…" aria-label="بحث في المتجر" data-i18n-ph="search.top" data-i18n-aria="search.topAria">
       </div>
 
       <div class="hdr-actions">
-        <a class="ghost-btn hide-sm" href="#/track">تتبع طلبك</a>
-        <a class="ghost-btn" href="#/account" id="accountLink">حسابي</a>
-        <button class="cart-btn" id="cartBtn" type="button" aria-label="عرض السلة">
+        <button class="ghost-btn lang-btn" id="langBtn" type="button" aria-label="Switch language">English</button>
+        <a class="ghost-btn hide-sm" href="#/track" data-i18n="nav.track">تتبع طلبك</a>
+        <a class="ghost-btn" href="#/account" id="accountLink" data-i18n="nav.account">حسابي</a>
+        <button class="cart-btn" id="cartBtn" type="button" aria-label="عرض السلة" data-i18n-aria="nav.cartAria">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h2l2.2 10.2a2 2 0 0 0 2 1.6h7.4a2 2 0 0 0 2-1.6L21 8H7"></path><circle cx="10.5" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle></svg>
           <span class="cart-count" id="cartCount" hidden>0</span>
         </button>
@@ -55,12 +56,12 @@
             <p id="heroSub"></p>
             <div class="hero-cta">
               <a class="btn primary lg" href="#products" id="heroCta">تسوّق دلوقتي</a>
-              <a class="btn ghost lg" href="#/track">تتبع طلبك</a>
+              <a class="btn ghost lg" href="#/track" data-i18n="nav.track">تتبع طلبك</a>
             </div>
             <ul class="hero-points">
-              <li><span>✓</span> دفع بتحويل بنكي أو محفظة رقمية</li>
-              <li><span>✓</span> تأكيد الدفع من الإدارة على طول</li>
-              <li><span>✓</span> دعم مباشر وسريع</li>
+              <li><span>✓</span> <em data-i18n="hero.point1">دفع بتحويل بنكي أو محفظة رقمية</em></li>
+              <li><span>✓</span> <em data-i18n="hero.point2">تأكيد الدفع من الإدارة على طول</em></li>
+              <li><span>✓</span> <em data-i18n="hero.point3">دعم مباشر وسريع</em></li>
             </ul>
           </div>
           <div class="hero-art" id="heroArt" aria-hidden="true"></div>
@@ -68,35 +69,35 @@
 
         <div class="section-head">
           <div>
-            <h2>الأقسام</h2>
-            <p class="muted">اختار القسم اللي يهمك</p>
+            <h2 data-i18n="home.categories">الأقسام</h2>
+            <p class="muted" data-i18n="home.categoriesSub">اختار القسم اللي يهمك</p>
           </div>
         </div>
         <div class="cat-grid" id="catGrid"></div>
 
         <div class="section-head">
           <div>
-            <h2>الأكثر طلبًا</h2>
-            <p class="muted">منتجات مختارة بعناية</p>
+            <h2 data-i18n="home.featured">الأكثر طلبًا</h2>
+            <p class="muted" data-i18n="home.featuredSub">منتجات مختارة بعناية</p>
           </div>
         </div>
         <div class="rail" id="featuredRail"></div>
 
         <div class="section-head" id="products">
           <div>
-            <h2>كل المنتجات</h2>
+            <h2 data-i18n="home.all">كل المنتجات</h2>
             <p class="muted" id="resultCount"></p>
           </div>
           <div class="tools">
             <label class="search-inline">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
-              <input id="searchInline" class="js-search" type="search" placeholder="ابحث…" aria-label="بحث">
+              <input id="searchInline" class="js-search" type="search" placeholder="ابحث…" aria-label="بحث" data-i18n-ph="search.inline" data-i18n-aria="search.aria">
             </label>
-            <select id="sortSelect" aria-label="ترتيب">
-              <option value="featured">الأكثر طلبًا</option>
-              <option value="new">الأحدث</option>
-              <option value="price-asc">الأرخص أولًا</option>
-              <option value="price-desc">الأغلى أولًا</option>
+            <select id="sortSelect" aria-label="ترتيب" data-i18n-aria="sort.aria">
+              <option value="featured" data-i18n="sort.featured">الأكثر طلبًا</option>
+              <option value="new" data-i18n="sort.new">الأحدث</option>
+              <option value="price-asc" data-i18n="sort.priceAsc">الأرخص أولًا</option>
+              <option value="price-desc" data-i18n="sort.priceDesc">الأغلى أولًا</option>
             </select>
           </div>
         </div>
@@ -104,25 +105,25 @@
         <div class="prod-grid" id="prodGrid"></div>
         <div class="empty" id="prodEmpty" hidden>
           <div class="empty-ic">🔍</div>
-          <h3>مفيش نتائج</h3>
-          <p>جرّب كلمة تانية أو اختار قسم مختلف.</p>
+          <h3 data-i18n="empty.title">مفيش نتائج</h3>
+          <p data-i18n="empty.text">جرّب كلمة تانية أو اختار قسم مختلف.</p>
         </div>
 
         <div class="trust">
           <div class="trust-card">
             <span class="trust-ic">⚡</span>
-            <b>تسليم سريع</b>
-            <p>بنأكد الدفع ونبعتلك المنتج أو التفعيل في أسرع وقت.</p>
+            <b data-i18n="trust1.title">تسليم سريع</b>
+            <p data-i18n="trust1.text">بنأكد الدفع ونبعتلك المنتج أو التفعيل في أسرع وقت.</p>
           </div>
           <div class="trust-card">
             <span class="trust-ic">🛡️</span>
-            <b>دفع موثّق</b>
-            <p>كل طلب بيتراجع من الإدارة قبل التأكيد، ومفيش دفع من غير إثبات.</p>
+            <b data-i18n="trust2.title">دفع موثّق</b>
+            <p data-i18n="trust2.text">كل طلب بيتراجع من الإدارة قبل التأكيد، ومفيش دفع من غير إثبات.</p>
           </div>
           <div class="trust-card">
             <span class="trust-ic">💬</span>
-            <b>دعم سريع</b>
-            <p>أي سؤال قبل أو بعد الطلب، كلّمنا من روابط التواصل تحت وهنرد عليك.</p>
+            <b data-i18n="trust3.title">دعم سريع</b>
+            <p data-i18n="trust3.text">أي سؤال قبل أو بعد الطلب، كلّمنا من روابط التواصل تحت وهنرد عليك.</p>
           </div>
         </div>
       </div>
@@ -131,76 +132,76 @@
     <!-- ============================== CHECKOUT ============================== -->
     <section class="view" id="view-checkout" hidden>
       <div class="wrap">
-        <a class="back-link" href="#/">→ رجوع للمتجر</a>
+        <a class="back-link" href="#/" data-i18n="back.store">→ رجوع للمتجر</a>
         <div class="section-head">
           <div>
-            <h2>إتمام الطلب</h2>
-            <p class="muted">اكتب بياناتك، اختار طريقة الدفع، وارفع صورة التحويل.</p>
+            <h2 data-i18n="checkout.title">إتمام الطلب</h2>
+            <p class="muted" data-i18n="checkout.sub">اكتب بياناتك، اختار طريقة الدفع، وارفع صورة التحويل.</p>
           </div>
         </div>
         <div class="checkout-grid">
           <form class="card form-card" id="checkoutForm" novalidate>
             <div class="field-grid">
               <label class="field">
-                <span>الاسم</span>
-                <input name="customerName" required autocomplete="name" placeholder="اسمك الكامل">
+                <span data-i18n="field.name">الاسم</span>
+                <input name="customerName" required autocomplete="name" placeholder="اسمك الكامل" data-i18n-ph="field.namePh">
               </label>
               <label class="field">
-                <span>رقم الموبايل</span>
-                <input name="phone" required inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx">
+                <span data-i18n="field.phone">رقم الموبايل</span>
+                <input name="phone" required inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" data-i18n-ph="field.phonePh">
               </label>
             </div>
             <div class="field-grid">
               <label class="field">
-                <span>الإيميل <em>(اختياري)</em></span>
+                <span><span data-i18n="field.email">الإيميل</span> <em data-i18n="opt">(اختياري)</em></span>
                 <input name="email" type="email" autocomplete="email" placeholder="name@example.com">
               </label>
               <label class="field">
-                <span>اسم تليجرام <em>(اختياري)</em></span>
-                <input name="telegram" placeholder="username@">
+                <span><span data-i18n="field.telegram">اسم تليجرام</span> <em data-i18n="opt">(اختياري)</em></span>
+                <input name="telegram" placeholder="username" data-i18n-ph="field.telegramPh">
               </label>
             </div>
             <label class="field">
-              <span>ملاحظات <em>(اختياري)</em></span>
-              <textarea name="note" rows="2" placeholder="أي تفاصيل تحب تضيفها للطلب"></textarea>
+              <span><span data-i18n="field.note">ملاحظات</span> <em data-i18n="opt">(اختياري)</em></span>
+              <textarea name="note" rows="2" placeholder="أي تفاصيل تحب تضيفها للطلب" data-i18n-ph="field.notePh"></textarea>
             </label>
 
             <div class="form-error" id="stockWarn" hidden style="margin-bottom:14px"></div>
 
             <div class="pay-block">
-              <h3>طريقة الدفع</h3>
-              <p class="muted small">اختار الطريقة، حوّل المبلغ، وبعدها ارفع صورة التحويل.</p>
+              <h3 data-i18n="pay.title">طريقة الدفع</h3>
+              <p class="muted small" data-i18n="pay.sub">اختار الطريقة، حوّل المبلغ، وبعدها ارفع صورة التحويل.</p>
               <div class="pay-list" id="payList"></div>
               <div class="form-error" id="payNone" hidden style="margin-top:12px">
-                الدفع لسه مش متفعّل في المتجر. كلّمنا من روابط التواصل أو جرّب تاني بعد شوية.
+                <span data-i18n="pay.none">الدفع لسه مش متفعّل في المتجر. كلّمنا من روابط التواصل أو جرّب تاني بعد شوية.</span>
               </div>
             </div>
 
             <div class="pay-details" id="payDetails" hidden></div>
 
             <div class="upload-block">
-              <h3>إثبات الدفع</h3>
-              <p class="muted small">ارفع صورة من التحويل (سكرين شوت). PNG أو JPG، أقصى حجم 5 ميجا.</p>
+              <h3 data-i18n="upload.title">إثبات الدفع</h3>
+              <p class="muted small" data-i18n="upload.sub">ارفع صورة من التحويل (سكرين شوت). PNG أو JPG، أقصى حجم 5 ميجا.</p>
               <label class="drop" id="proofDrop">
                 <input type="file" id="proofInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
                 <span class="drop-ic">📷</span>
-                <span class="drop-txt">اضغط لاختيار صورة التحويل</span>
-                <img id="proofPreview" alt="معاينة إثبات الدفع" hidden>
+                <span class="drop-txt" data-i18n="upload.pick">اضغط لاختيار صورة التحويل</span>
+                <img id="proofPreview" alt="معاينة إثبات الدفع" data-i18n-alt="upload.alt" hidden>
               </label>
             </div>
 
             <div class="form-error" id="checkoutError" hidden></div>
-            <button class="btn primary lg full" type="submit" id="placeOrderBtn">تأكيد الطلب</button>
+            <button class="btn primary lg full" type="submit" id="placeOrderBtn" data-i18n="checkout.submit">تأكيد الطلب</button>
             <p class="muted small center" id="orderNoteText"></p>
           </form>
 
           <aside class="card summary-card">
-            <h3>ملخص الطلب</h3>
+            <h3 data-i18n="summary.title">ملخص الطلب</h3>
             <div class="summary-items" id="summaryItems"></div>
-            <div class="summary-row"><span>الإجمالي الفرعي</span><b id="sumSubtotal">0</b></div>
-            <div class="summary-row" id="sumShippingRow"><span>الشحن</span><b id="sumShipping">0</b></div>
-            <div class="summary-row total"><span>الإجمالي</span><b id="sumTotal">0</b></div>
-            <a class="ghost-btn full" href="#/">تعديل السلة</a>
+            <div class="summary-row"><span data-i18n="summary.subtotal">الإجمالي الفرعي</span><b id="sumSubtotal">0</b></div>
+            <div class="summary-row" id="sumShippingRow"><span data-i18n="summary.shipping">الشحن</span><b id="sumShipping">0</b></div>
+            <div class="summary-row total"><span data-i18n="summary.total">الإجمالي</span><b id="sumTotal">0</b></div>
+            <a class="ghost-btn full" href="#/" data-i18n="summary.edit">تعديل السلة</a>
           </aside>
         </div>
       </div>
@@ -211,17 +212,17 @@
       <div class="wrap narrow">
         <div class="card success-card">
           <div class="success-ic">✓</div>
-          <h2>تم إرسال طلبك</h2>
-          <p class="muted">هنراجع إثبات الدفع ونأكد الطلب. تقدر تتابع حالته في أي وقت بالكود ده.</p>
+          <h2 data-i18n="success.title">تم إرسال طلبك</h2>
+          <p class="muted" data-i18n="success.sub">هنراجع إثبات الدفع ونأكد الطلب. تقدر تتابع حالته في أي وقت بالكود ده.</p>
           <div class="code-box">
-            <span>كود الطلب</span>
+            <span data-i18n="success.code">كود الطلب</span>
             <b id="successCode">—</b>
           </div>
           <div class="summary-items" id="successItems"></div>
-          <div class="summary-row total"><span>الإجمالي</span><b id="successTotal">0</b></div>
+          <div class="summary-row total"><span data-i18n="summary.total">الإجمالي</span><b id="successTotal">0</b></div>
           <div class="success-actions">
-            <a class="btn primary" id="successTrack" href="#/track">تتبع الطلب</a>
-            <a class="btn ghost" href="#/">رجوع للمتجر</a>
+            <a class="btn primary" id="successTrack" href="#/track" data-i18n="success.track">تتبع الطلب</a>
+            <a class="btn ghost" href="#/" data-i18n="success.back">رجوع للمتجر</a>
           </div>
         </div>
       </div>
@@ -230,14 +231,14 @@
     <!-- ============================== TRACK ============================== -->
     <section class="view" id="view-track" hidden>
       <div class="wrap narrow">
-        <a class="back-link" href="#/">→ رجوع للمتجر</a>
+        <a class="back-link" href="#/" data-i18n="back.store">→ رجوع للمتجر</a>
         <div class="card track-card">
-          <h2>تتبع طلبك</h2>
-          <p class="muted">اكتب كود الطلب ورقم الموبايل اللي طلبت بيه.</p>
+          <h2 data-i18n="track.title">تتبع طلبك</h2>
+          <p class="muted" data-i18n="track.sub">اكتب كود الطلب ورقم الموبايل اللي طلبت بيه.</p>
           <form id="trackForm" class="track-form">
-            <label class="field"><span>كود الطلب</span><input name="code" placeholder="ES-XXXXX" required></label>
-            <label class="field"><span>رقم الموبايل</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx" required></label>
-            <button class="btn primary" type="submit">اعرض الطلب</button>
+            <label class="field"><span data-i18n="track.code">كود الطلب</span><input name="code" placeholder="ES-XXXXX" required></label>
+            <label class="field"><span data-i18n="field.phone">رقم الموبايل</span><input name="phone" inputmode="tel" placeholder="01xxxxxxxxx" data-i18n-ph="field.phonePh" required></label>
+            <button class="btn primary" type="submit" data-i18n="track.show">اعرض الطلب</button>
           </form>
           <div class="form-error" id="trackError" hidden></div>
           <div id="trackResult" hidden></div>
@@ -246,29 +247,29 @@
     </section>
     <section class="view" id="view-account" hidden>
       <div class="wrap narrow">
-        <a class="back-link" href="#/">→ رجوع للمتجر</a>
+        <a class="back-link" href="#/" data-i18n="back.store">→ رجوع للمتجر</a>
 
         <div class="card" id="accountAuth">
-          <h2>حسابي</h2>
-          <p class="muted">سجّل دخول عشان تشوف طلباتك وحالتها في أي وقت. الشراء من غير حساب لسه شغال عادي.</p>
+          <h2 data-i18n="account.title">حسابي</h2>
+          <p class="muted" data-i18n="account.sub">سجّل دخول عشان تشوف طلباتك وحالتها في أي وقت. الشراء من غير حساب لسه شغال عادي.</p>
           <div class="acc-tabs">
-            <button class="acc-tab active" type="button" data-acc-tab="login">تسجيل دخول</button>
-            <button class="acc-tab" type="button" data-acc-tab="register">حساب جديد</button>
+            <button class="acc-tab active" type="button" data-acc-tab="login" data-i18n="account.loginTab">تسجيل دخول</button>
+            <button class="acc-tab" type="button" data-acc-tab="register" data-i18n="account.registerTab">حساب جديد</button>
           </div>
 
           <form id="accLoginForm" class="acc-form">
-            <label class="field"><span>الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
-            <label class="field"><span>كلمة المرور</span><input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
-            <button class="btn primary" type="submit">دخول</button>
+            <label class="field"><span data-i18n="field.email">الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
+            <label class="field"><span data-i18n="field.password">كلمة المرور</span><input name="password" type="password" autocomplete="current-password" required minlength="8"></label>
+            <button class="btn primary" type="submit" data-i18n="account.login">دخول</button>
           </form>
 
           <form id="accRegisterForm" class="acc-form" hidden>
-            <label class="field"><span>الاسم</span><input name="name" required autocomplete="name" placeholder="اسمك"></label>
+            <label class="field"><span data-i18n="field.name">الاسم</span><input name="name" required autocomplete="name" placeholder="اسمك" data-i18n-ph="field.nameShort"></label>
             <label class="field"><span>الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
-            <label class="field"><span>رقم الموبايل (اختياري)</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx"></label>
-            <label class="field"><span>اسم تليجرام (اختياري)</span><input name="telegram" placeholder="username@"></label>
-            <label class="field"><span>كلمة المرور (8 حروف على الأقل)</span><input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
-            <button class="btn primary" type="submit">إنشاء الحساب</button>
+            <label class="field"><span><span data-i18n="field.phoneOpt">رقم الموبايل</span> <em data-i18n="opt">(اختياري)</em></span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" data-i18n-ph="field.phonePh"></label>
+            <label class="field"><span><span data-i18n="field.telegram">اسم تليجرام</span> <em data-i18n="opt">(اختياري)</em></span><input name="telegram" placeholder="username" data-i18n-ph="field.telegramPh"></label>
+            <label class="field"><span data-i18n="field.passwordNew">كلمة المرور (8 حروف على الأقل)</span><input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
+            <button class="btn primary" type="submit" data-i18n="account.register">إنشاء الحساب</button>
           </form>
 
           <div class="form-error" id="accError" hidden></div>
@@ -280,9 +281,9 @@
               <h2 id="accName">حسابي</h2>
               <p class="muted small" id="accEmail"></p>
             </div>
-            <button class="ghost-btn" type="button" id="accLogout">خروج</button>
+            <button class="ghost-btn" type="button" id="accLogout" data-i18n="account.logout">خروج</button>
           </div>
-          <h3 class="acc-orders-title">طلباتي</h3>
+          <h3 class="acc-orders-title" data-i18n="account.myOrders">طلباتي</h3>
           <div id="accOrders" class="acc-orders"></div>
         </div>
       </div>
@@ -300,47 +301,47 @@
       </div>
       <div class="footer-cols">
         <div>
-          <b>تواصل معنا</b>
+          <b data-i18n="footer.contact">تواصل معنا</b>
           <ul class="footer-links" id="footerContact"></ul>
         </div>
         <div>
-          <b>روابط</b>
+          <b data-i18n="footer.links">روابط</b>
           <ul class="footer-links">
-            <li><a href="#/">الرئيسية</a></li>
-            <li><a href="#products">كل المنتجات</a></li>
-            <li><a href="#/track">تتبع طلبك</a></li>
-            <li id="footerAdminLi"><a href="/admin">لوحة التحكم</a></li>
+            <li><a href="#/" data-i18n="footer.home">الرئيسية</a></li>
+            <li><a href="#products" data-i18n="footer.products">كل المنتجات</a></li>
+            <li><a href="#/track" data-i18n="nav.track">تتبع طلبك</a></li>
+            <li id="footerAdminLi"><a href="/admin" data-i18n="footer.admin">لوحة التحكم</a></li>
           </ul>
         </div>
       </div>
     </div>
     <div class="wrap footer-bottom">
-      <span>© <span id="year"></span> <span id="footerName2"></span> — كل الحقوق محفوظة.</span>
-      <span class="muted small">الدفع بيتم بتحويل يدوي وتأكيد من الإدارة.</span>
+      <span>© <span id="year"></span> <span id="footerName2"></span> — <span data-i18n="footer.rights">كل الحقوق محفوظة.</span></span>
+      <span class="muted small" data-i18n="footer.payNote">الدفع بيتم بتحويل يدوي وتأكيد من الإدارة.</span>
     </div>
   </footer>
 
   <nav class="bottom-nav">
     <a href="#/" class="bn-item" data-nav="home">
       <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"></path></svg>
-      <span>الرئيسية</span>
+      <span data-i18n="nav.home">الرئيسية</span>
     </a>
     <a href="#products" class="bn-item" data-nav="cats">
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"></rect><rect x="13" y="4" width="7" height="7" rx="2"></rect><rect x="4" y="13" width="7" height="7" rx="2"></rect><rect x="13" y="13" width="7" height="7" rx="2"></rect></svg>
-      <span>المنتجات</span>
+      <span data-i18n="nav.products">المنتجات</span>
     </a>
     <button class="bn-item" type="button" id="cartBtnMobile">
       <svg viewBox="0 0 24 24"><path d="M4 5h2l2.2 10.2a2 2 0 0 0 2 1.6h7.4a2 2 0 0 0 2-1.6L21 8H7"></path><circle cx="10.5" cy="20" r="1.4"></circle><circle cx="18" cy="20" r="1.4"></circle></svg>
-      <span>السلة</span>
+      <span data-i18n="nav.cart">السلة</span>
       <i class="bn-badge" id="bnBadge" hidden>0</i>
     </button>
     <a href="#/account" class="bn-item" data-nav="account" id="bnAccount">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"></path></svg>
-      <span>حسابي</span>
+      <span data-i18n="nav.account">حسابي</span>
     </a>
     <a href="#/track" class="bn-item" data-nav="track">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>
-      <span>تتبع</span>
+      <span data-i18n="nav.trackShort">تتبع</span>
     </a>
   </nav>
 
@@ -355,23 +356,23 @@
 
   <!-- Cart drawer -->
   <div class="drawer-overlay" id="drawerOverlay" hidden></div>
-  <aside class="cart-drawer" id="cartDrawer" aria-label="السلة" aria-hidden="true">
+  <aside class="cart-drawer" id="cartDrawer" aria-label="السلة" data-i18n-aria="nav.cart" aria-hidden="true">
     <header class="drawer-head">
-      <h3>سلة الطلبات</h3>
-      <button class="icon-x" id="cartClose" type="button" aria-label="إغلاق">✕</button>
+      <h3 data-i18n="cart.title">سلة الطلبات</h3>
+      <button class="icon-x" id="cartClose" type="button" aria-label="إغلاق" data-i18n-aria="product.close">✕</button>
     </header>
     <div class="drawer-body" id="cartBody"></div>
     <footer class="drawer-foot" id="cartFoot">
-      <div class="summary-row total"><span>الإجمالي</span><b id="cartTotal">0</b></div>
-      <button class="btn primary full" id="goCheckout" type="button">إتمام الطلب</button>
-      <button class="btn ghost full sm" id="clearCart" type="button">تفريغ السلة</button>
+      <div class="summary-row total"><span data-i18n="summary.total">الإجمالي</span><b id="cartTotal">0</b></div>
+      <button class="btn primary full" id="goCheckout" type="button" data-i18n="cart.checkout">إتمام الطلب</button>
+      <button class="btn ghost full sm" id="clearCart" type="button" data-i18n="cart.clear">تفريغ السلة</button>
     </footer>
   </aside>
 
   <!-- Product modal -->
   <div class="modal-overlay" id="productOverlay" hidden></div>
   <div class="modal" id="productModal" role="dialog" aria-modal="true" aria-label="تفاصيل المنتج" hidden>
-    <button class="icon-x modal-x" id="productClose" type="button" aria-label="إغلاق">✕</button>
+    <button class="icon-x modal-x" id="productClose" type="button" aria-label="إغلاق" data-i18n-aria="product.close">✕</button>
     <div class="modal-media" id="modalMedia"></div>
     <div class="modal-body">
       <span class="modal-cat" id="modalCat"></span>
@@ -380,19 +381,20 @@
       <p class="modal-desc" id="modalDesc"></p>
       <div class="modal-stock" id="modalStock"></div>
       <div class="qty-row">
-        <span>الكمية</span>
+        <span data-i18n="product.qty">الكمية</span>
         <div class="qty">
           <button type="button" id="qtyMinus">−</button>
           <input id="qtyValue" value="1" inputmode="numeric" aria-label="الكمية">
           <button type="button" id="qtyPlus">+</button>
         </div>
       </div>
-      <button class="btn primary lg full" id="modalAdd">أضف للسلة</button>
+      <button class="btn primary lg full" id="modalAdd" data-i18n="product.add">أضف للسلة</button>
     </div>
   </div>
 
   <div class="toast" id="toast" hidden></div>
 
+  <script src="/i18n.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

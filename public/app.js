@@ -50,13 +50,13 @@ function fmt(number) {
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
     ...options,
+    headers: { 'Content-Type': 'application/json', 'x-lang': getLang(), ...((options && options.headers) || {}) },
+    credentials: 'same-origin',
   });
   let data = null;
   try { data = await res.json(); } catch { data = null; }
-  if (!res.ok) throw new Error((data && data.error) || 'حصل خطأ، جرّب تاني');
+  if (!res.ok) throw new Error((data && data.error) || t('err.generic'));
   return data;
 }
 
@@ -91,11 +91,13 @@ async function boot() {
     state.products = data.products || [];
     state.paymentMethods = data.paymentMethods || [];
   } catch (err) {
-    toast('تعذر تحميل المتجر: ' + err.message, 'err');
+    toast(t('toast.loadFail', { msg: err.message }), 'err');
     return;
   }
   loadCart();
   await loadCustomer();
+  applyDocumentLang();
+  applyStaticText();
   renderChrome();
   renderCategories();
   renderFeatured();
@@ -116,15 +118,32 @@ async function loadCustomer() {
     state.customerOrders = [];
   }
   const link = $('#accountLink');
-  if (link) link.textContent = state.customer ? (state.customer.name || 'حسابي').split(' ')[0] : 'حسابي';
+  if (link) link.textContent = state.customer ? (state.customer.name || t('nav.account')).split(' ')[0] : t('nav.account');
 }
+
+/** Re-render every buyer view after a language change. */
+function rerenderAll() {
+  applyDocumentLang();
+  applyStaticText();
+  renderChrome();
+  renderCategories();
+  renderFeatured();
+  renderProducts();
+  renderCart();
+  renderAccount();
+  if (state.modalProduct && !$('#productModal').hidden) openProduct(state.modalProduct.id);
+  route();
+}
+
+window.onLangChange = rerenderAll;
 
 function renderChrome() {
   const s = state.settings;
   const mark = (s.siteName || 'م').trim().charAt(0);
-  document.title = `${s.siteName || 'المتجر'} — ${s.tagline || 'تسوّق أونلاين'}`;
+  document.title = `${s.siteName || 'المتجر'} — ${s.tagline || t('doc.suffix')}`;
   $('#brandMark').textContent = mark;
   $('#brandName').textContent = s.siteName || 'المتجر';
+  applyStaticText();
   $('#brandTag').textContent = s.tagline || '';
   $('#footerMark').textContent = mark;
   $('#footerName').textContent = s.siteName || 'المتجر';
@@ -135,7 +154,7 @@ function renderChrome() {
   $('#heroBadge').textContent = s.heroBadge || '';
   $('#heroTitle').innerHTML = highlightHero(s.heroTitle || '');
   $('#heroSub').textContent = s.heroSub || '';
-  $('#heroCta').textContent = s.heroCta || 'تسوّق دلوقتي';
+  $('#heroCta').textContent = s.heroCta || t('hero.ctaDefault');
   $('#orderNoteText').textContent = s.orderNote || '';
 
   const ticker = $('#ticker');
@@ -149,8 +168,8 @@ function renderChrome() {
   }
 
   const contact = [];
-  if (s.telegram) contact.push(`<li><a href="https://t.me/${esc(String(s.telegram).replace(/^\+/, '%2B'))}" target="_blank" rel="noopener">تليجرام: ${esc(String(s.telegram).startsWith('+') ? s.telegram : '@' + s.telegram)}</a></li>`);
-  if (s.whatsapp) contact.push(`<li><a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">واتساب: ${esc(s.phone || '+' + s.whatsapp)}</a></li>`);
+  if (s.telegram) contact.push(`<li><a href="https://t.me/${esc(String(s.telegram).replace(/^\+/, '%2B'))}" target="_blank" rel="noopener">${esc(t('contact.telegram'))}: ${esc(String(s.telegram).startsWith('+') ? s.telegram : '@' + s.telegram)}</a></li>`);
+  if (s.whatsapp) contact.push(`<li><a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">${esc(t('contact.whatsapp'))}: ${esc(s.phone || '+' + s.whatsapp)}</a></li>`);
   else if (s.phone && !s.whatsapp) contact.push(`<li><span>${esc(s.phone)}</span></li>`);
   if (s.email) contact.push(`<li><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></li>`);
   if (s.address) contact.push(`<li><span>${esc(s.address)}</span></li>`);
@@ -163,7 +182,7 @@ function renderChrome() {
   $('#footerAdminLi').hidden = !s.showAdminLink;
   const wa = $('#waFab');
   if (s.whatsapp) {
-    wa.href = `https://wa.me/${s.whatsapp}?text=${encodeURIComponent('مرحبًا، عايز أستفسر عن منتج من ' + (s.siteName || 'المتجر'))}`;
+    wa.href = `https://wa.me/${s.whatsapp}?text=${encodeURIComponent(t('contact.whatsappText') + ' ' + (s.siteName || 'المتجر'))}`;
     wa.hidden = false;
   } else {
     wa.hidden = true;
@@ -197,8 +216,8 @@ function renderHeroArt() {
   if (!list.length) return;
   const cards = list.map((p) => `
     <figure class="ha-card">
-      <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
-      <figcaption>${esc(p.name)}</figcaption>
+      <img src="${esc(imgOf(p))}" alt="${esc(pickLang(p, 'name'))}" loading="lazy">
+      <figcaption>${esc(pickLang(p, 'name'))}</figcaption>
     </figure>`).join('');
   const price = list[0] ? `<div class="ha-price">${esc(fmt(list[0].price))}</div>` : '';
   $('#heroArt').innerHTML = cards + price;
@@ -210,8 +229,8 @@ function renderCategories() {
   $('#catGrid').innerHTML = state.categories.map((c) => `
     <button class="cat-tile" type="button" data-cat="${esc(c.id)}" style="--c:${esc(c.color || '#7c5cff')}">
       <span class="cat-ic">${esc(c.icon || '🏷️')}</span>
-      <b>${esc(c.name)}</b>
-      <small>${counts[c.id] || 0} منتج</small>
+      <b>${esc(pickLang(c, 'name'))}</b>
+      <small>${esc(t('count.products', { n: counts[c.id] || 0 }))}</small>
     </button>`).join('');
   renderHeroArt();
 }
@@ -225,19 +244,19 @@ function productCard(p, compact) {
   return `
     <article class="prod-card" data-product="${esc(p.id)}">
       <div class="prod-media">
-        <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
-        ${off ? `<span class="badge">خصم ${off}%</span>` : ''}
-        ${out ? '<span class="badge out">خلص من المخزون</span>' : ''}
+        <img src="${esc(imgOf(p))}" alt="${esc(pickLang(p, 'name'))}" loading="lazy">
+        ${off ? `<span class="badge">${esc(t('discount', { n: off }))}</span>` : ''}
+        ${out ? `<span class="badge out">${esc(t('product.outBadge'))}</span>` : ''}
       </div>
       <div class="prod-body">
-        <span class="prod-cat">${esc(cat ? cat.name : '')}</span>
-        <h3 class="prod-name">${esc(p.name)}</h3>
+        <span class="prod-cat">${esc(cat ? pickLang(cat, 'name') : '')}</span>
+        <h3 class="prod-name">${esc(pickLang(p, 'name'))}</h3>
         <div class="prod-foot">
           <div class="price">
             <b>${esc(fmt(p.price))}</b>
             ${off ? `<s>${esc(fmt(p.oldPrice))}</s>` : ''}
           </div>
-          <button class="add-btn" type="button" data-add="${esc(p.id)}" ${out ? 'disabled' : ''} aria-label="أضف للسلة">+</button>
+          <button class="add-btn" type="button" data-add="${esc(p.id)}" ${out ? 'disabled' : ''} aria-label="${esc(t('product.addAria'))}">+</button>
         </div>
       </div>
     </article>`;
@@ -256,7 +275,8 @@ function visibleProducts() {
   if (q) {
     list = list.filter((p) => {
       const cat = categoryOf(p.categoryId);
-      return (p.name + ' ' + p.description + ' ' + (cat ? cat.name : '')).toLowerCase().includes(q);
+      return [pickLang(p, 'name'), p.name, pickLang(p, 'description'), p.description, cat ? pickLang(cat, 'name') : '', cat ? cat.name : '']
+        .join(' ').toLowerCase().includes(q);
     });
   }
   if (state.sort === 'price-asc') list.sort((a, b) => a.price - b.price);
@@ -267,16 +287,16 @@ function visibleProducts() {
 }
 
 function renderProducts() {
-  const chips = [{ id: 'all', name: 'كل الأقسام', icon: '✨' }].concat(state.categories);
+  const chips = [{ id: 'all', name: t('cat.all'), icon: '✨' }].concat(state.categories);
   $('#filterChips').innerHTML = chips.map((c) => `
     <button class="chip ${state.categoryId === c.id ? 'active' : ''}" type="button" data-cat="${esc(c.id)}">
-      ${c.icon ? esc(c.icon) + ' ' : ''}${esc(c.name)}
+      ${c.icon ? esc(c.icon) + ' ' : ''}${esc(pickLang(c, 'name'))}
     </button>`).join('');
 
   const list = visibleProducts();
   $('#prodGrid').innerHTML = list.map((p) => productCard(p)).join('');
   $('#prodEmpty').hidden = list.length > 0;
-  $('#resultCount').textContent = list.length + ' منتج';
+  $('#resultCount').textContent = t('count.products', { n: list.length });
 }
 
 /* --------------------------------- cart ---------------------------------- */
@@ -321,13 +341,13 @@ function addToCart(productId, qty = 1) {
   const current = line ? line.qty : 0;
   const next = Math.min(product.stock, current + qty);
   if (next === current) {
-    toast('الكمية المتاحة خلصت', 'err');
+    toast(t('toast.stockGone'), 'err');
     return;
   }
   if (line) line.qty = next;
   else state.cart.push({ productId, qty: next });
   saveCart();
-  toast(`تمت إضافة «${product.name}» للسلة`, 'ok');
+  toast(t('toast.added', { name: pickLang(product, 'name') }), 'ok');
   openCart();
 }
 
@@ -353,7 +373,7 @@ function renderCart() {
 
   const body = $('#cartBody');
   if (!state.cart.length) {
-    body.innerHTML = `<div class="cart-empty"><div class="ic">🛒</div><p>السلة فاضية</p><p class="small muted">اختار منتج وابدأ التسوق</p></div>`;
+    body.innerHTML = `<div class="cart-empty"><div class="ic">🛒</div><p>${esc(t('cart.empty'))}</p><p class="small muted">${esc(t('cart.emptySub'))}</p></div>`;
     $('#cartFoot').hidden = true;
     return;
   }
@@ -363,20 +383,20 @@ function renderCart() {
     if (!p) return '';
     return `
       <div class="cart-line">
-        <img src="${esc(imgOf(p))}" alt="${esc(p.name)}">
+        <img src="${esc(pickLang(p, 'name'))}" alt="${esc(pickLang(p, 'name'))}">
         <div class="cl-body">
-          <div class="nm">${esc(p.name)}</div>
+          <div class="nm">${esc(pickLang(p, 'name'))}</div>
           <div class="pr">${esc(fmt(p.price))}</div>
           <div class="cl-foot">
             <div class="qty">
-              <button type="button" data-dec="${esc(p.id)}" aria-label="أقل">−</button>
-              <input value="${line.qty}" readonly aria-label="الكمية">
-              <button type="button" data-inc="${esc(p.id)}" aria-label="أكتر">+</button>
+              <button type="button" data-dec="${esc(p.id)}" aria-label="${esc(t('product.less'))}">−</button>
+              <input value="${line.qty}" readonly aria-label="${esc(t('cart.qty'))}">
+              <button type="button" data-inc="${esc(p.id)}" aria-label="${esc(t('product.more'))}">+</button>
             </div>
             <span class="line-total">${esc(fmt(p.price * line.qty))}</span>
           </div>
         </div>
-        <button class="rm" type="button" data-remove="${esc(p.id)}" aria-label="احذف">✕</button>
+        <button class="rm" type="button" data-remove="${esc(p.id)}" aria-label="${esc(t('cart.remove'))}">✕</button>
       </div>`;
   }).join('');
   $('#cartTotal').textContent = fmt(cartSubtotal());
@@ -404,21 +424,21 @@ function openProduct(id) {
   state.modalProduct = p;
   state.modalQty = 1;
   const cat = categoryOf(p.categoryId);
-  $('#modalMedia').innerHTML = `<img src="${esc(imgOf(p))}" alt="${esc(p.name)}">`;
-  $('#modalCat').textContent = cat ? cat.name : '';
-  $('#modalName').textContent = p.name;
+  $('#modalMedia').innerHTML = `<img src="${esc(imgOf(p))}" alt="${esc(pickLang(p, 'name'))}">`;
+  $('#modalCat').textContent = cat ? pickLang(cat, 'name') : '';
+  $('#modalName').textContent = pickLang(p, 'name');
   $('#modalPrice').textContent = fmt(p.price);
   const old = $('#modalOld');
   if (p.oldPrice && p.oldPrice > p.price) { old.textContent = fmt(p.oldPrice); old.hidden = false; }
   else old.hidden = true;
-  $('#modalDesc').textContent = p.description || 'منتج رقمي بيتسلّم بعد تأكيد الدفع.';
+  $('#modalDesc').textContent = pickLang(p, 'description') || t('product.descDefault');
   const stock = $('#modalStock');
   stock.className = 'modal-stock' + (p.stock <= 0 ? ' out' : p.stock <= 3 ? ' low' : '');
-  stock.textContent = p.stock <= 0 ? 'غير متوفر حاليًا' : p.stock <= 3 ? `آخر ${p.stock} قطع` : 'متوفر';
+  stock.textContent = p.stock <= 0 ? t('product.outNow') : p.stock <= 3 ? t('product.low', { n: p.stock }) : t('product.inStock');
   $('#qtyValue').value = 1;
   const addBtn = $('#modalAdd');
   addBtn.disabled = p.stock <= 0;
-  addBtn.textContent = p.stock <= 0 ? 'غير متوفر' : 'أضف للسلة';
+  addBtn.textContent = p.stock <= 0 ? t('product.out') : t('product.add');
   $('#productModal').hidden = false;
   $('#productOverlay').hidden = false;
   document.body.classList.add('no-scroll');
@@ -463,13 +483,13 @@ function renderCheckout() {
     const p = productOf(line.productId);
     return `<div class="summary-item">
       <img src="${esc(imgOf(p))}" alt="">
-      <span class="si-name">${esc(p.name)} <span class="si-qty">× ${line.qty}</span></span>
+      <span class="si-name">${esc(pickLang(p, 'name'))} <span class="si-qty">× ${line.qty}</span></span>
       <span class="si-price">${esc(fmt(p.price * line.qty))}</span>
     </div>`;
   }).join('');
   $('#sumSubtotal').textContent = fmt(subtotal);
   $('#sumShippingRow').hidden = !shipping && !(Number(state.settings.freeShippingOver) > 0);
-  $('#sumShipping').textContent = shipping ? fmt(shipping) : 'مجاني';
+  $('#sumShipping').textContent = shipping ? fmt(shipping) : t('summary.free');
   $('#sumTotal').textContent = fmt(subtotal + shipping);
 
   $('#payList').innerHTML = state.paymentMethods.map((m) => `
@@ -494,8 +514,9 @@ function renderCheckout() {
   if (stockBox) {
     if (short.length) {
       stockBox.hidden = false;
-      stockBox.innerHTML = 'المخزون اتغير: ' + short.map((line) =>
-        `<b>${esc(line.product.name)}</b> (متاح ${line.product.stock})`).join('، ') + ' — عدّل الكمية من السلة الأول.';
+      stockBox.innerHTML = esc(t('checkout.stockWarn', {
+        list: short.map((line) => `${pickLang(line.product, 'name')} (${t('checkout.available', { n: line.product.stock })})`).join('، '),
+      }));
     } else {
       stockBox.hidden = true;
       stockBox.textContent = '';
@@ -513,19 +534,19 @@ function renderPayDetails() {
   if (!method) { box.hidden = true; box.innerHTML = ''; return; }
   box.hidden = false;
   box.innerHTML = `
-    <h4>حوّل المبلغ على:</h4>
+    <h4>${esc(t('pay.transferTo'))}</h4>
     <div class="pay-account">
       <span>${esc(method.account || '—')}</span>
-      <button class="copy-btn" type="button" data-copy="${esc(method.account || '')}">نسخ</button>
+      <button class="copy-btn" type="button" data-copy="${esc(method.account || '')}">${esc(t('pay.copy'))}</button>
     </div>
     <p>${esc(method.instructions || '')}</p>
-    <p class="small muted">المبلغ المطلوب: <b style="color:var(--gold)">${esc(fmt(cartSubtotal() + shippingFor(cartSubtotal())))}</b></p>`;
+    <p class="small muted">${esc(t('pay.amountDue'))} <b style="color:var(--gold)">${esc(fmt(cartSubtotal() + shippingFor(cartSubtotal())))}</b></p>`;
 }
 
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+    reader.onerror = () => reject(new Error(t('err.imageRead')));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => resolve(reader.result);
@@ -573,14 +594,14 @@ async function submitOrder(event) {
     items: state.cart.map((line) => ({ productId: line.productId, qty: line.qty })),
   };
 
-  if (payload.customerName.length < 2) return showCheckoutError('اكتب اسمك');
-  if (payload.phone.replace(/\D/g, '').length < 8) return showCheckoutError('رقم الموبايل غير صحيح');
-  if (!payload.paymentMethodId) return showCheckoutError('اختار طريقة الدفع');
-  if (!payload.proof) return showCheckoutError('ارفع صورة إثبات الدفع');
+  if (payload.customerName.length < 2) return showCheckoutError(t('err.name'));
+  if (payload.phone.replace(/\D/g, '').length < 8) return showCheckoutError(t('err.phone'));
+  if (!payload.paymentMethodId) return showCheckoutError(t('err.payMethod'));
+  if (!payload.proof) return showCheckoutError(t('err.proof'));
 
   const btn = $('#placeOrderBtn');
   btn.disabled = true;
-  btn.textContent = 'بنرسل الطلب…';
+  btn.textContent = t('checkout.sending');
   try {
     const data = await api('/api/orders', { method: 'POST', body: JSON.stringify(payload) });
     const order = data.order;
@@ -592,7 +613,7 @@ async function submitOrder(event) {
   } catch (err) {
     showCheckoutError(err.message);
     btn.disabled = false;
-    btn.textContent = 'تأكيد الطلب';
+    btn.textContent = t('checkout.submit');
   }
 }
 
@@ -609,7 +630,7 @@ function showSuccess(order, phone) {
   $('#successItems').innerHTML = order.items.map((item) => `
     <div class="summary-item">
       <img src="${esc(item.image || placeholderImage(item.name))}" alt="">
-      <span class="si-name">${esc(item.name)} <span class="si-qty">× ${item.qty}</span></span>
+      <span class="si-name">${esc(pickLang(item, 'name'))} <span class="si-qty">× ${item.qty}</span></span>
       <span class="si-price">${esc(fmt(item.price * item.qty))}</span>
     </div>`).join('');
   const link = $('#successTrack');
@@ -630,21 +651,21 @@ async function runTrack(code, phone) {
     const order = data.order;
     box.innerHTML = `
       <div class="order-head">
-        <div><span class="muted small">كود الطلب</span><br><b>${esc(order.code)}</b></div>
+        <div><span class="muted small">${esc(t('track.code'))}</span><br><b>${esc(order.code)}</b></div>
         <span class="status-pill ${esc(order.status)}">${esc(order.statusLabel)}</span>
       </div>
       <div class="summary-items">
         ${order.items.map((item) => `
           <div class="summary-item">
             <img src="${esc(item.image || placeholderImage(item.name))}" alt="">
-            <span class="si-name">${esc(item.name)} <span class="si-qty">× ${item.qty}</span></span>
+            <span class="si-name">${esc(pickLang(item, 'name'))} <span class="si-qty">× ${item.qty}</span></span>
             <span class="si-price">${esc(fmt(item.price * item.qty))}</span>
           </div>`).join('')}
       </div>
-      <div class="summary-row"><span>طريقة الدفع</span><b>${esc(order.paymentMethodName || '—')}</b></div>
-      <div class="summary-row total"><span>الإجمالي</span><b>${esc(fmt(order.total))}</b></div>
-      ${order.adminNote ? `<div class="pay-details"><h4>ملاحظة من الإدارة:</h4><p>${esc(order.adminNote)}</p></div>` : ''}
-      <h3 style="margin:22px 0 0;font-size:15px">حالة الطلب</h3>
+      <div class="summary-row"><span>${esc(t('order.paymentMethod'))}</span><b>${esc(order.paymentMethodName || '—')}</b></div>
+      <div class="summary-row total"><span>${esc(t('summary.total'))}</span><b>${esc(fmt(order.total))}</b></div>
+      ${order.adminNote ? `<div class="pay-details"><h4>${esc(t('order.adminNote'))}</h4><p>${esc(order.adminNote)}</p></div>` : ''}
+      <h3 style="margin:22px 0 0;font-size:15px">${esc(t('order.status'))}</h3>
       <ul class="timeline">
         ${order.history.map((h) => `
           <li>
@@ -662,11 +683,12 @@ async function runTrack(code, phone) {
 
 function statusText(status) {
   return ({
-    pending_payment: 'بانتظار تأكيد الدفع',
-    confirmed: 'تم تأكيد الدفع',
-    delivered: 'تم التسليم',
-    rejected: 'الطلب مرفوض',
-    canceled: 'الطلب ملغي',
+    pending_payment: t('status.pending_payment'),
+    confirmed: t('status.confirmed'),
+    shipped: t('status.shipped'),
+    delivered: t('status.delivered'),
+    rejected: t('status.rejected'),
+    canceled: t('status.canceled'),
   })[status] || status;
 }
 
@@ -683,16 +705,16 @@ function formatDate(iso) {
 /* -------------------------------- account -------------------------------- */
 
 const ORDER_FLOW = [
-  ['pending_payment', 'تم الطلب'],
-  ['confirmed', 'تم تأكيد الدفع'],
-  ['shipped', 'تم الشحن'],
-  ['delivered', 'تم التسليم'],
+  ['pending_payment', t('step.pending_payment')],
+  ['confirmed', t('step.confirmed')],
+  ['shipped', t('step.shipped')],
+  ['delivered', t('step.delivered')],
 ];
 
 /** A simple progress line: done steps in blue, the current one highlighted. */
 function orderSteps(order) {
   if (order.status === 'canceled' || order.status === 'rejected') {
-    return `<p class="acc-stopped">${esc(order.statusLabel || (order.status === 'canceled' ? 'ملغي' : 'مرفوض'))}</p>`;
+    return `<p class="acc-stopped">${esc(statusText(order.status))}</p>`;
   }
   const index = Math.max(0, ORDER_FLOW.findIndex(([key]) => key === order.status));
   return `<ol class="acc-steps">${ORDER_FLOW.map(([key, label], i) => {
@@ -710,7 +732,7 @@ function renderAccount() {
   panel.hidden = !loggedIn;
   if (!loggedIn) return;
 
-  $('#accName').textContent = state.customer.name || 'حسابي';
+  $('#accName').textContent = state.customer.name || t('account.title');
   $('#accEmail').textContent = state.customer.email || '';
   const orders = state.customerOrders || [];
   $('#accOrders').innerHTML = orders.length
@@ -722,12 +744,12 @@ function renderAccount() {
         </div>
         <p class="muted small">${esc(new Date(order.createdAt).toLocaleString('ar-EG'))} — ${esc(fmt(order.total))}</p>
         <ul class="acc-items">
-          ${order.items.map((item) => `<li>${esc(item.name)} × ${item.qty}</li>`).join('')}
+          ${order.items.map((item) => `<li>${esc(pickLang(item, 'name'))} × ${item.qty}</li>`).join('')}
         </ul>
         ${orderSteps(order)}
-        <button class="ghost-btn sm" type="button" data-track-order="${esc(order.code)}">تفاصيل وتتبع</button>
+        <button class="ghost-btn sm" type="button" data-track-order="${esc(order.code)}">${esc(t('account.details'))}</button>
       </article>`).join('')
-    : '<p class="muted">مفيش طلبات على الحساب ده لحد الآن.</p>';
+    : `<p class="muted">${esc(t('account.noOrders'))}</p>`;
 }
 
 async function afterBuyerAuth(data) {
@@ -736,7 +758,7 @@ async function afterBuyerAuth(data) {
   await loadCustomer();
   renderAccount();
   if (location.hash.startsWith('#/account')) {
-    toast('تم تسجيل الدخول', 'ok');
+    toast(t('toast.loginOk'), 'ok');
   }
 }
 
@@ -767,7 +789,7 @@ function bindAccountEvents() {
       state.customerOrders = [];
       await loadCustomer();
       renderAccount();
-      toast('تم تسجيل الخروج');
+      toast(t('toast.logoutOk'));
       return;
     }
   });
@@ -867,6 +889,12 @@ function route() {
 /* --------------------------------- events -------------------------------- */
 
 function bindEvents() {
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.addEventListener('click', () => {
+      setLang(getLang() === 'ar' ? 'en' : 'ar');
+    });
+  }
   document.addEventListener('click', (event) => {
     const addBtn = event.target.closest('[data-add]');
     if (addBtn) {
@@ -897,8 +925,8 @@ function bindEvents() {
     if (copy) {
       const text = copy.dataset.copy;
       navigator.clipboard?.writeText(text).then(
-        () => toast('تم النسخ', 'ok'),
-        () => toast('انسخ الرقم يدويًا', 'err')
+        () => toast(t('toast.copied'), 'ok'),
+        () => toast(t('toast.copyManual'), 'err')
       );
       return;
     }
@@ -932,7 +960,7 @@ function bindEvents() {
   $('#clearCart').addEventListener('click', () => {
     state.cart = [];
     saveCart();
-    toast('تم تفريغ السلة');
+    toast(t('toast.cartCleared'));
   });
 
   $('#sortSelect').addEventListener('change', (event) => {
@@ -961,15 +989,15 @@ function bindEvents() {
   $('#proofInput').addEventListener('change', async (event) => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
-    if (!/^image\//.test(file.type)) { toast('اختار صورة صحيحة', 'err'); return; }
-    if (file.size > 8 * 1024 * 1024) { toast('الصورة أكبر من 8 ميجا', 'err'); return; }
+    if (!/^image\//.test(file.type)) { toast(t('err.imageType'), 'err'); return; }
+    if (file.size > 8 * 1024 * 1024) { toast(t('err.imageBig'), 'err'); return; }
     try {
       state.proof = await fileToDataUrl(file);
       const preview = $('#proofPreview');
       preview.src = state.proof;
       preview.hidden = false;
       $('.drop-ic').hidden = true;
-      $('.drop-txt').textContent = 'تم اختيار الصورة — اضغط للتغيير';
+      $('.drop-txt').textContent = t('upload.chosen');
       $('#proofDrop').classList.add('filled');
     } catch (err) {
       toast(err.message, 'err');
