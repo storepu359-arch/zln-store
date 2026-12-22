@@ -191,6 +191,44 @@ async function refreshTelegramState() {
   }
 }
 
+async function refreshEmailState() {
+  const box = $('#emailState');
+  if (!box) return;
+  try {
+    const data = await api('/api/admin/email/status');
+    if (!data.configured) {
+      box.className = 'tg-state warn';
+      box.innerHTML = 'الإيميل مش متسجل على السيرفر — لازم <code>EMAIL_ENDPOINT_URL</code> و<code>EMAIL_ENDPOINT_SECRET</code>.';
+      return;
+    }
+    if (data.lastError) {
+      box.className = 'tg-state warn';
+      box.innerHTML = `آخر محاولة فشلت: ${esc(data.lastError)}`;
+      return;
+    }
+    box.className = 'tg-state ok';
+    box.innerHTML = data.lastAt
+      ? `شغال ✅ آخر إيميل: ${esc(data.lastCode || '')} إلى ${esc(data.lastTo || '')} — ${esc(new Date(data.lastAt).toLocaleString('ar-EG'))}`
+      : 'متسجل وجاهز — لسه مفيش إيميل اتبعت.';
+  } catch (err) {
+    box.className = 'tg-state warn';
+    box.textContent = err.message;
+  }
+}
+
+async function emailAction(action) {
+  try {
+    if (action === 'test') {
+      await api('/api/admin/email/test', { method: 'POST', body: '{}' });
+      toast('تم إرسال رسالة تجريبية');
+    }
+    await refreshEmailState();
+  } catch (err) {
+    toast(err.message, 'err');
+    await refreshEmailState();
+  }
+}
+
 async function telegramAction(action) {
   try {
     if (action === 'connect') {
@@ -696,6 +734,7 @@ async function savePayment(form) {
 function renderSettings() {
   const s = S.settings;
   setTimeout(refreshTelegramState, 0);
+  setTimeout(refreshEmailState, 0);
   return `
     <form data-form="settings">
       <div class="panel-card">
@@ -763,6 +802,16 @@ function renderSettings() {
           <li>اضغط <b>ربط البوت بالموقع</b> هنا.</li>
           <li>افتح البوت في تليجرام وابعت <code>/start</code> — الشات هيتسجل تلقائي وتظهر الحالة «متصل».</li>
         </ol>
+      </div>
+
+      <div class="panel-card">
+        <h2>إيميلات تأكيد الطلب</h2>
+        <p class="muted small">كل طلب جديد بيتبعت للعميل إيميل فيه كود الطلب والمنتجات والإجمالي ولينك يتابع منه. الإيميل بيخرج من حساب المتجر على Google.</p>
+        <div class="tg-state" id="emailState">جاري التحقق…</div>
+        <div class="tg-actions">
+          <button class="btn ghost" type="button" data-email="status">تحديث الحالة</button>
+          <button class="btn ghost" type="button" data-email="test">إرسال رسالة تجريبية</button>
+        </div>
       </div>
 
       <div class="form-actions" style="margin-bottom:40px">
@@ -1061,6 +1110,8 @@ async function handleAction(target) {
     return;
   }
 
+  const emailBtn = target.closest('[data-email]');
+  if (emailBtn) { emailAction(emailBtn.dataset.email); return; }
   const tgBtn = target.closest('[data-tg]');
   if (tgBtn) { telegramAction(tgBtn.dataset.tg); return; }
   const viewLink = target.closest('[data-view-link]');

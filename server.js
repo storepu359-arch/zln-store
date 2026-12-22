@@ -14,6 +14,7 @@ const db = require('./lib/db');
 const auth = require('./lib/auth');
 const files = require('./lib/files');
 const telegram = require('./lib/telegram');
+const email = require('./lib/email');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -397,6 +398,66 @@ function orderAlertText(order, req) {
   ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
+function orderEmailHtml(order, req) {
+  const state = db.getState();
+  const site = state.settings.siteName || 'المتجر';
+  const rows = order.items.map((item) => `
+      <tr>
+        <td style="padding:8px 0;border-bottom:1px solid #e6e8f0">${emailEscape(item.name)} × ${item.qty}</td>
+        <td style="padding:8px 0;border-bottom:1px solid #e6e8f0;text-align:left;white-space:nowrap">${emailEscape(money(state, item.price * item.qty))}</td>
+      </tr>`).join('');
+  const link = `${baseUrl(req)}/#/account`;
+  return `<!doctype html><html dir="rtl" lang="ar"><body style="margin:0;background:#f4f5f9;padding:24px;font-family:Arial,Helvetica,sans-serif;color:#111827">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:26px">
+    <h2 style="margin:0 0 6px;font-size:20px">تم استلام طلبك ✅</h2>
+    <p style="margin:0 0 18px;color:#4b5563;font-size:14px">شكرًا ليك. ده ملخص طلبك من ${emailEscape(site)}.</p>
+    <p style="margin:0 0 18px;font-size:15px">كود الطلب: <b style="letter-spacing:1px">${emailEscape(order.code)}</b></p>
+    <table style="width:100%;border-collapse:collapse;font-size:14px">
+      <thead><tr><th style="text-align:right;padding-bottom:8px;color:#6b7280;font-weight:600">المنتج</th><th style="text-align:left;padding-bottom:8px;color:#6b7280;font-weight:600">السعر</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p style="margin:16px 0 0;font-size:15px">الإجمالي: <b>${emailEscape(money(state, order.total))}</b></p>
+    ${order.paymentMethodName ? `<p style="margin:6px 0 0;font-size:14px;color:#4b5563">طريقة الدفع: ${emailEscape(order.paymentMethodName)}</p>` : ''}
+    <p style="margin:22px 0 0"><a href="${emailEscape(link)}" style="display:inline-block;background:#4f6ef7;color:#fff;text-decoration:none;padding:11px 20px;border-radius:10px;font-size:14px">تابع طلبك من حسابك</a></p>
+    <p style="margin:18px 0 0;font-size:12px;color:#6b7280">لو مش لاقي حساب، سجّل بنفس الإيميل ده وهتلاقي الطلب جواه.</p>
+  </div></body></html>`;
+}
+
+function emailEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** Fire-and-forget: the email must never block or fail the buyer's order, and a
+ *  failure is recorded so the admin sees it instead of assuming it went out. */
+function emailOrderConfirmation(order, req) {
+  if (!email.configured() || !order.email) return;
+  email
+    .send({
+      to: order.email,
+      subject: `تم استلام طلبك ${order.code} — ${db.getState().settings.siteName || 'المتجر'}`,
+      html: orderEmailHtml(order, req),
+      text: `تم استلام طلبك ${order.code}. الإجمالي: ${money(db.getState(), order.total)}. تابع الطلب من حسابك: ${baseUrl(req)}/#/account`,
+      fromName: db.getState().settings.siteName || 'المتجر',
+    })
+    .then((res) => {
+      const s = db.getState().settings;
+      if (res.ok) {
+        s.emailLastAt = db.nowIso();
+        s.emailLastTo = order.email;
+        s.emailLastCode = order.code;
+        s.emailLastError = '';
+      } else if (!res.skipped) {
+        s.emailLastError = String(res.error || 'فشل غير معروف').slice(0, 200);
+        s.emailLastAt = db.nowIso();
+        s.emailLastCode = order.code;
+        console.error('order email failed:', res.error);
+      }
+      db.save();
+    })
+    .catch((err) => console.error('order email failed:', err.message));
+}
+
 /** Fire-and-forget: a failed alert must never fail the buyer's order. */
 function notifyOwnerOfOrder(order, req) {
   if (!telegram.configured()) return;
@@ -455,6 +516,40 @@ async function apiTelegramWebhook(ctx) {
       .catch((err) => console.error('telegram reply failed:', err.message));
   }
   return { ok: true };
+}
+
+async function apiEmailStatus(ctx) {
+  const s = db.getState().settings;
+  return {
+    configured: email.configured(),
+    lastAt: s.emailLastAt || '',
+    lastTo: s.emailLastTo || '',
+    lastCode: s.emailLastCode || '',
+    lastError: s.emailLastError || '',
+  };
+}
+
+async function apiEmailTest(ctx) {
+  const s = db.getState().settings;
+  const to = str(ctx.body.to, 160, 'الإيميل') || s.email;
+  if (!to) throw bad('اكتب إيميل تجريبي');
+  const res = await email.send({
+    to,
+    subject: `رسالة تجريبية من ${s.siteName || 'المتجر'}`,
+    html: `<p dir="rtl">الإيميلات شغالة ✅ — دي رسالة تجريبية من ${emailEscape(s.siteName || 'المتجر')}.</p>`,
+    text: 'الإيميلات شغالة — رسالة تجريبية.',
+    fromName: s.siteName || 'المتجر',
+  });
+  if (!res.ok) {
+    s.emailLastError = String(res.error || 'فشل').slice(0, 200);
+    db.save();
+    throw bad('الإرسال فشل: ' + (res.error || 'خطأ غير معروف'));
+  }
+  s.emailLastAt = db.nowIso();
+  s.emailLastTo = to;
+  s.emailLastError = '';
+  db.save();
+  return { ok: true, to };
 }
 
 async function apiTelegramStatus(ctx) {
@@ -642,6 +737,7 @@ async function apiCreateOrder(ctx) {
   state.orders.unshift(order);
   db.save();
   notifyOwnerOfOrder(order, ctx.req);
+  emailOrderConfirmation(order, ctx.req);
 
   return {
     order: {
@@ -1162,6 +1258,8 @@ const routes = [
   { method: 'POST', path: '/api/admin/telegram/connect', handler: apiTelegramConnect, admin: true },
   { method: 'POST', path: '/api/admin/telegram/test', handler: apiTelegramTest, admin: true },
   { method: 'DELETE', path: '/api/admin/telegram/link', handler: apiTelegramUnlink, admin: true },
+  { method: 'GET', path: '/api/admin/email/status', handler: apiEmailStatus, admin: true },
+  { method: 'POST', path: '/api/admin/email/test', handler: apiEmailTest, admin: true },
   { method: 'GET', path: '/api/orders/track', handler: apiTrackOrder },
   { method: 'POST', path: '/api/admin/login', handler: apiLogin },
   { method: 'POST', path: '/api/admin/logout', handler: apiLogout, admin: true },
