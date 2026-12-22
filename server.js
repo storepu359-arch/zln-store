@@ -396,11 +396,21 @@ function orderAlertText(order, req) {
 /** Fire-and-forget: a failed alert must never fail the buyer's order. */
 function notifyOwnerOfOrder(order, req) {
   if (!telegram.configured()) return;
-  const chatId = db.getState().settings.telegramChatId;
+  const state = db.getState();
+  const chatId = state.settings.telegramChatId;
   if (!chatId) return;
-  telegram.sendMessage(chatId, orderAlertText(order, req)).catch((err) => {
-    console.error('telegram alert failed:', err.message);
-  });
+  telegram
+    .sendMessage(chatId, orderAlertText(order, req))
+    .then((res) => {
+      if (!res || !res.ok) {
+        console.error('telegram alert rejected:', res && res.description);
+        return;
+      }
+      state.settings.telegramLastAlertAt = db.nowIso();
+      state.settings.telegramLastAlertCode = order.code;
+      db.save();
+    })
+    .catch((err) => console.error('telegram alert failed:', err.message));
 }
 
 /** Telegram calls this when the owner presses Start (or sends anything). */
@@ -445,15 +455,20 @@ async function apiTelegramWebhook(ctx) {
 async function apiTelegramStatus(ctx) {
   const s = db.getState().settings;
   let info = null;
+  let bot = null;
   if (telegram.configured()) {
-    const res = await telegram.getWebhookInfo();
-    info = res && res.ok ? res.result : { error: res && res.description };
+    const [webhookRes, meRes] = await Promise.all([telegram.getWebhookInfo(), telegram.call('getMe', {})]);
+    info = webhookRes && webhookRes.ok ? webhookRes.result : { error: webhookRes && webhookRes.description };
+    bot = meRes && meRes.ok ? { username: meRes.result.username, name: meRes.result.first_name } : null;
   }
   return {
     tokenConfigured: telegram.configured(),
+    bot,
     linked: Boolean(s.telegramChatId),
     chatLabel: s.telegramChatLabel || '',
     linkedAt: s.telegramLinkedAt || '',
+    lastAlertAt: s.telegramLastAlertAt || '',
+    lastAlertCode: s.telegramLastAlertCode || '',
     webhook: info,
   };
 }
@@ -477,7 +492,7 @@ async function apiTelegramTest(ctx) {
     `✅ رسالة تجريبية من ${telegram.escapeHtml(s.siteName || 'المتجر')} — الإشعارات شغالة.`
   );
   if (!res.ok) throw bad('تليجرام رفض الرسالة: ' + (res.description || 'خطأ غير معروف'));
-  return { ok: true };
+  return { ok: true, messageId: (res.result && res.result.message_id) || null };
 }
 
 function apiTelegramUnlink(ctx) {

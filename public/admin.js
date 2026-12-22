@@ -175,8 +175,12 @@ async function refreshTelegramState() {
     }
     if (data.linked) {
       const when = data.linkedAt ? new Date(data.linkedAt).toLocaleString('ar-EG') : '';
+      const last = data.lastAlertAt
+        ? `<div class="muted small">آخر إشعار: ${esc(data.lastAlertCode || '')} — ${esc(new Date(data.lastAlertAt).toLocaleString('ar-EG'))}</div>`
+        : '<div class="muted small">لسه مفيش إشعار اتبعت من ساعة الربط.</div>';
+      const bot = data.bot && data.bot.username ? `<div class="muted small">البوت: @${esc(data.bot.username)}</div>` : '';
       box.className = 'tg-state ok';
-      box.innerHTML = `متصل ✅ ${data.chatLabel ? '<b>' + esc(data.chatLabel) + '</b>' : ''} ${when ? '<span class="muted small">— ' + esc(when) + '</span>' : ''}`;
+      box.innerHTML = `متصل ✅ ${data.chatLabel ? '<b>' + esc(data.chatLabel) + '</b>' : ''} ${when ? '<span class="muted small">— ' + esc(when) + '</span>' : ''}${bot}${last}`;
     } else {
       box.className = 'tg-state warn';
       box.innerHTML = 'البوت متسجل لكن الشات مش مربوط — افتح البوت في تليجرام وابعت <code>/start</code>.';
