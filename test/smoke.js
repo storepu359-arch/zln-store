@@ -418,9 +418,9 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   const shippedState = (await call('/api/admin/state', {}, cookie)).data;
   const shippedRow = shippedState.orders.find((o) => o.code === shipId);
   ok('admin sees the shipped state', shippedRow.status === 'shipped', shippedRow && shippedRow.status);
-  ok('shipped is labelled in Arabic for the admin', shippedState.statusLabels.shipped === 'تم الشحن', shippedState.statusLabels.shipped);
+  ok('shipped is labelled in Arabic for the admin', shippedState.statusLabels.shipped === 'جاهز للتسليم', shippedState.statusLabels.shipped);
   const trackShipped = await call(`/api/orders/track?code=${shipId}&phone=01066665555`);
-  ok('buyer sees the shipped state', trackShipped.data.order.status === 'shipped' && trackShipped.data.order.statusLabel === 'تم الشحن', trackShipped.data.order.statusLabel);
+  ok('buyer sees the shipped state', trackShipped.data.order.status === 'shipped' && trackShipped.data.order.statusLabel === 'جاهز للتسليم', trackShipped.data.order.statusLabel);
 
   console.log('\n== settings ==');
   const set = await call('/api/admin/settings', {

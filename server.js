@@ -25,7 +25,7 @@ const STATUSES = ['pending_payment', 'confirmed', 'shipped', 'delivered', 'rejec
 const STATUS_LABELS = {
   pending_payment: 'بانتظار تأكيد الدفع',
   confirmed: 'تم تأكيد الدفع',
-  shipped: 'تم الشحن',
+  shipped: 'جاهز للتسليم',
   delivered: 'تم التسليم',
   rejected: 'مرفوض',
   canceled: 'ملغي',

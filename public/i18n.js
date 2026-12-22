@@ -149,13 +149,13 @@
 
     'status.pending_payment': { ar: 'بانتظار تأكيد الدفع', en: 'Awaiting payment confirmation' },
     'status.confirmed': { ar: 'تم تأكيد الدفع', en: 'Payment confirmed' },
-    'status.shipped': { ar: 'تم الشحن', en: 'Shipped' },
+    'status.shipped': { ar: 'جاهز للتسليم', en: 'Ready' },
     'status.delivered': { ar: 'تم التسليم', en: 'Delivered' },
     'status.rejected': { ar: 'الطلب مرفوض', en: 'Order rejected' },
     'status.canceled': { ar: 'الطلب ملغي', en: 'Order canceled' },
     'step.pending_payment': { ar: 'تم الطلب', en: 'Order placed' },
     'step.confirmed': { ar: 'تم تأكيد الدفع', en: 'Payment confirmed' },
-    'step.shipped': { ar: 'تم الشحن', en: 'Shipped' },
+    'step.shipped': { ar: 'جاهز للتسليم', en: 'Ready' },
     'step.delivered': { ar: 'تم التسليم', en: 'Delivered' },
 
     'contact.telegram': { ar: 'تليجرام', en: 'Telegram' },

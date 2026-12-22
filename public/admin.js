@@ -426,7 +426,7 @@ function openOrder(id) {
   if (order.status === 'pending_payment') {
     actions.push(`<button class="btn primary sm" type="button" data-order-status="confirmed" data-id="${esc(order.id)}">تأكيد الدفع</button>`);
     if (order.status === 'confirmed') {
-      actions.push(`<button class="btn primary sm" type="button" data-order-status="shipped" data-id="${esc(order.id)}">تم الشحن</button>`);
+      actions.push(`<button class="btn primary sm" type="button" data-order-status="shipped" data-id="${esc(order.id)}">جاهز للتسليم</button>`);
     }
     if (order.status === 'shipped') {
       actions.push(`<button class="btn primary sm" type="button" data-order-status="delivered" data-id="${esc(order.id)}">تم التسليم</button>`);
