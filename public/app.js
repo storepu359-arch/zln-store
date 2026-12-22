@@ -1,0 +1,797 @@
+'use strict';
+
+/* ==========================================================================
+   Store front — app logic (vanilla JS, no build step)
+   ========================================================================== */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const state = {
+  settings: {},
+  categories: [],
+  products: [],
+  paymentMethods: [],
+  cart: [],
+  query: '',
+  categoryId: 'all',
+  sort: 'featured',
+  selectedPayment: '',
+  proof: '',
+  modalProduct: null,
+  modalQty: 1,
+};
+
+const CART_KEY = 'store_cart_v1';
+const LAST_ORDER_KEY = 'store_last_order_v1';
+
+/* -------------------------------- helpers -------------------------------- */
+
+function esc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmt(number) {
+  const n = Number(number) || 0;
+  const text = n.toLocaleString('en-US');
+  const symbol = String(state.settings.currency || '').trim();
+  if (!symbol) return text;
+  const after = state.settings.currencyPosition === 'after';
+  if (after) return text + ' ' + symbol;
+  return symbol.length > 2 ? symbol + ' ' + text : symbol + text;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    ...options,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok) throw new Error((data && data.error) || 'حصل خطأ، جرّب تاني');
+  return data;
+}
+
+let toastTimer = null;
+function toast(message, kind = '') {
+  const el = $('#toast');
+  el.textContent = message;
+  el.className = 'toast ' + kind;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+function placeholderImage(text) {
+  const letter = (text || '?').trim().charAt(0);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#191d2c"/><stop offset="1" stop-color="#2a2144"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/><text x="200" y="215" font-size="120" text-anchor="middle" fill="#4b5372" font-family="sans-serif">${esc(letter)}</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+const imgOf = (item) => item.image || placeholderImage(item.name);
+
+const categoryOf = (id) => state.categories.find((c) => c.id === id);
+const productOf = (id) => state.products.find((p) => p.id === id);
+
+/* --------------------------------- boot ---------------------------------- */
+
+async function boot() {
+  try {
+    const data = await api('/api/bootstrap');
+    state.settings = data.settings || {};
+    state.categories = data.categories || [];
+    state.products = data.products || [];
+    state.paymentMethods = data.paymentMethods || [];
+  } catch (err) {
+    toast('تعذر تحميل المتجر: ' + err.message, 'err');
+    return;
+  }
+  loadCart();
+  renderChrome();
+  renderCategories();
+  renderFeatured();
+  renderProducts();
+  renderCart();
+  bindEvents();
+  route();
+}
+
+function renderChrome() {
+  const s = state.settings;
+  const mark = (s.siteName || 'م').trim().charAt(0);
+  document.title = `${s.siteName || 'المتجر'} — ${s.tagline || 'تسوّق أونلاين'}`;
+  $('#brandMark').textContent = mark;
+  $('#brandName').textContent = s.siteName || 'المتجر';
+  $('#brandTag').textContent = s.tagline || '';
+  $('#footerMark').textContent = mark;
+  $('#footerName').textContent = s.siteName || 'المتجر';
+  $('#footerName2').textContent = s.siteName || 'المتجر';
+  $('#footerTag').textContent = s.tagline || '';
+  $('#year').textContent = new Date().getFullYear();
+
+  $('#heroBadge').textContent = s.heroBadge || '';
+  $('#heroTitle').innerHTML = highlightHero(s.heroTitle || '');
+  $('#heroSub').textContent = s.heroSub || '';
+  $('#heroCta').textContent = s.heroCta || 'تسوّق دلوقتي';
+  $('#orderNoteText').textContent = s.orderNote || '';
+
+  const ticker = $('#ticker');
+  const parts = String(s.announcement || '').split('•').map((t) => t.trim()).filter(Boolean);
+  if (parts.length) {
+    const line = parts.map((p) => `<span>${esc(p)}</span>`).join('');
+    $('#tickerTrack').innerHTML = line + line;
+    ticker.hidden = false;
+  } else {
+    ticker.hidden = true;
+  }
+
+  const contact = [];
+  if (s.whatsapp) contact.push(`<li><a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">واتساب: ${esc(s.phone || '+' + s.whatsapp)}</a></li>`);
+  else if (s.phone) contact.push(`<li><span>${esc(s.phone)}</span></li>`);
+  if (s.email) contact.push(`<li><a href="mailto:${esc(s.email)}">${esc(s.email)}</a></li>`);
+  if (s.address) contact.push(`<li><span>${esc(s.address)}</span></li>`);
+  if (s.workHours) contact.push(`<li><span>${esc(s.workHours)}</span></li>`);
+  const contactList = $('#footerContact');
+  contactList.innerHTML = contact.join('');
+  const contactCol = contactList.closest('div');
+  if (contactCol) contactCol.hidden = contact.length === 0;
+
+  $('#footerAdminLi').hidden = !s.showAdminLink;
+  const wa = $('#waFab');
+  if (s.whatsapp) {
+    wa.href = `https://wa.me/${s.whatsapp}?text=${encodeURIComponent('مرحبًا، عايز أستفسر عن منتج من ' + (s.siteName || 'المتجر'))}`;
+    wa.hidden = false;
+  } else {
+    wa.hidden = true;
+  }
+}
+
+function highlightHero(title) {
+  const words = esc(title).split(' ');
+  if (words.length < 3) return esc(title);
+  const cut = Math.ceil(words.length * 0.6);
+  return words.slice(0, cut).join(' ') + ' <em>' + words.slice(cut).join(' ') + '</em>';
+}
+
+/* ------------------------------- rendering ------------------------------- */
+
+function renderHeroArt() {
+  const picks = state.products.filter((p) => p.featured).slice(0, 3);
+  const list = picks.length ? picks : state.products.slice(0, 3);
+  if (!list.length) return;
+  const cards = list.map((p) => `
+    <figure class="ha-card">
+      <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
+      <figcaption>${esc(p.name)}</figcaption>
+    </figure>`).join('');
+  const price = list[0] ? `<div class="ha-price">${esc(fmt(list[0].price))}</div>` : '';
+  $('#heroArt').innerHTML = cards + price;
+}
+
+function renderCategories() {
+  const counts = {};
+  state.products.forEach((p) => { counts[p.categoryId] = (counts[p.categoryId] || 0) + 1; });
+  $('#catGrid').innerHTML = state.categories.map((c) => `
+    <button class="cat-tile" type="button" data-cat="${esc(c.id)}" style="--c:${esc(c.color || '#7c5cff')}">
+      <span class="cat-ic">${esc(c.icon || '🏷️')}</span>
+      <b>${esc(c.name)}</b>
+      <small>${counts[c.id] || 0} منتج</small>
+    </button>`).join('');
+  renderHeroArt();
+}
+
+function productCard(p, compact) {
+  const cat = categoryOf(p.categoryId);
+  const off = p.oldPrice && p.oldPrice > p.price
+    ? Math.round((1 - p.price / p.oldPrice) * 100)
+    : 0;
+  const out = p.stock <= 0;
+  return `
+    <article class="prod-card" data-product="${esc(p.id)}">
+      <div class="prod-media">
+        <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
+        ${off ? `<span class="badge">خصم ${off}%</span>` : ''}
+        ${out ? '<span class="badge soft">خلص</span>' : ''}
+      </div>
+      <div class="prod-body">
+        <span class="prod-cat">${esc(cat ? cat.name : '')}</span>
+        <h3 class="prod-name">${esc(p.name)}</h3>
+        <div class="prod-foot">
+          <div class="price">
+            <b>${esc(fmt(p.price))}</b>
+            ${off ? `<s>${esc(fmt(p.oldPrice))}</s>` : ''}
+          </div>
+          <button class="add-btn" type="button" data-add="${esc(p.id)}" ${out ? 'disabled' : ''} aria-label="أضف للسلة">+</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderFeatured() {
+  const featured = state.products.filter((p) => p.featured);
+  const list = featured.length ? featured : state.products.slice(0, 6);
+  $('#featuredRail').innerHTML = list.map((p) => productCard(p, true)).join('');
+}
+
+function visibleProducts() {
+  const q = state.query.trim().toLowerCase();
+  let list = state.products.slice();
+  if (state.categoryId !== 'all') list = list.filter((p) => p.categoryId === state.categoryId);
+  if (q) {
+    list = list.filter((p) => {
+      const cat = categoryOf(p.categoryId);
+      return (p.name + ' ' + p.description + ' ' + (cat ? cat.name : '')).toLowerCase().includes(q);
+    });
+  }
+  if (state.sort === 'price-asc') list.sort((a, b) => a.price - b.price);
+  else if (state.sort === 'price-desc') list.sort((a, b) => b.price - a.price);
+  else if (state.sort === 'new') list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  else list.sort((a, b) => Number(b.featured) - Number(a.featured) || (a.sort || 0) - (b.sort || 0));
+  return list;
+}
+
+function renderProducts() {
+  const chips = [{ id: 'all', name: 'كل الأقسام', icon: '✨' }].concat(state.categories);
+  $('#filterChips').innerHTML = chips.map((c) => `
+    <button class="chip ${state.categoryId === c.id ? 'active' : ''}" type="button" data-cat="${esc(c.id)}">
+      ${c.icon ? esc(c.icon) + ' ' : ''}${esc(c.name)}
+    </button>`).join('');
+
+  const list = visibleProducts();
+  $('#prodGrid').innerHTML = list.map((p) => productCard(p)).join('');
+  $('#prodEmpty').hidden = list.length > 0;
+  $('#resultCount').textContent = list.length + ' منتج';
+}
+
+/* --------------------------------- cart ---------------------------------- */
+
+function loadCart() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
+    state.cart = Array.isArray(raw) ? raw.filter((line) => productOf(line.productId)) : [];
+  } catch {
+    state.cart = [];
+  }
+}
+
+function saveCart() {
+  localStorage.setItem(CART_KEY, JSON.stringify(state.cart));
+  renderCart();
+}
+
+function cartCount() {
+  return state.cart.reduce((sum, line) => sum + line.qty, 0);
+}
+
+function cartSubtotal() {
+  return state.cart.reduce((sum, line) => {
+    const p = productOf(line.productId);
+    return sum + (p ? p.price * line.qty : 0);
+  }, 0);
+}
+
+function shippingFor(subtotal) {
+  const fee = Number(state.settings.shippingFee) || 0;
+  const freeOver = Number(state.settings.freeShippingOver) || 0;
+  if (!fee) return 0;
+  if (freeOver > 0 && subtotal >= freeOver) return 0;
+  return fee;
+}
+
+function addToCart(productId, qty = 1) {
+  const product = productOf(productId);
+  if (!product) return;
+  const line = state.cart.find((l) => l.productId === productId);
+  const current = line ? line.qty : 0;
+  const next = Math.min(product.stock, current + qty);
+  if (next === current) {
+    toast('الكمية المتاحة خلصت', 'err');
+    return;
+  }
+  if (line) line.qty = next;
+  else state.cart.push({ productId, qty: next });
+  saveCart();
+  toast(`تمت إضافة «${product.name}» للسلة`, 'ok');
+  openCart();
+}
+
+function setQty(productId, qty) {
+  const product = productOf(productId);
+  if (!product) return;
+  const line = state.cart.find((l) => l.productId === productId);
+  if (!line) return;
+  const next = Math.max(0, Math.min(product.stock, Math.round(qty) || 0));
+  if (next === 0) state.cart = state.cart.filter((l) => l.productId !== productId);
+  else line.qty = next;
+  saveCart();
+}
+
+function renderCart() {
+  const count = cartCount();
+  const badge = $('#cartCount');
+  badge.textContent = count;
+  badge.hidden = count === 0;
+  const mobileBadge = $('#bnBadge');
+  mobileBadge.textContent = count;
+  mobileBadge.hidden = count === 0;
+
+  const body = $('#cartBody');
+  if (!state.cart.length) {
+    body.innerHTML = `<div class="cart-empty"><div class="ic">🛒</div><p>السلة فاضية</p><p class="small muted">اختار منتج وابدأ التسوق</p></div>`;
+    $('#cartFoot').hidden = true;
+    return;
+  }
+  $('#cartFoot').hidden = false;
+  body.innerHTML = state.cart.map((line) => {
+    const p = productOf(line.productId);
+    if (!p) return '';
+    return `
+      <div class="cart-line">
+        <img src="${esc(imgOf(p))}" alt="${esc(p.name)}">
+        <div class="cl-body">
+          <div class="nm">${esc(p.name)}</div>
+          <div class="pr">${esc(fmt(p.price))}</div>
+          <div class="cl-foot">
+            <div class="qty">
+              <button type="button" data-dec="${esc(p.id)}" aria-label="أقل">−</button>
+              <input value="${line.qty}" readonly aria-label="الكمية">
+              <button type="button" data-inc="${esc(p.id)}" aria-label="أكتر">+</button>
+            </div>
+            <span class="line-total">${esc(fmt(p.price * line.qty))}</span>
+          </div>
+        </div>
+        <button class="rm" type="button" data-remove="${esc(p.id)}" aria-label="احذف">✕</button>
+      </div>`;
+  }).join('');
+  $('#cartTotal').textContent = fmt(cartSubtotal());
+}
+
+function openCart() {
+  $('#cartDrawer').classList.add('open');
+  $('#cartDrawer').setAttribute('aria-hidden', 'false');
+  $('#drawerOverlay').hidden = false;
+  document.body.classList.add('no-scroll');
+}
+
+function closeCart() {
+  $('#cartDrawer').classList.remove('open');
+  $('#cartDrawer').setAttribute('aria-hidden', 'true');
+  $('#drawerOverlay').hidden = true;
+  document.body.classList.remove('no-scroll');
+}
+
+/* ----------------------------- product modal ----------------------------- */
+
+function openProduct(id) {
+  const p = productOf(id);
+  if (!p) return;
+  state.modalProduct = p;
+  state.modalQty = 1;
+  const cat = categoryOf(p.categoryId);
+  $('#modalMedia').innerHTML = `<img src="${esc(imgOf(p))}" alt="${esc(p.name)}">`;
+  $('#modalCat').textContent = cat ? cat.name : '';
+  $('#modalName').textContent = p.name;
+  $('#modalPrice').textContent = fmt(p.price);
+  const old = $('#modalOld');
+  if (p.oldPrice && p.oldPrice > p.price) { old.textContent = fmt(p.oldPrice); old.hidden = false; }
+  else old.hidden = true;
+  $('#modalDesc').textContent = p.description || 'منتج رقمي بيتسلّم بعد تأكيد الدفع.';
+  const stock = $('#modalStock');
+  stock.className = 'modal-stock' + (p.stock <= 0 ? ' out' : p.stock <= 3 ? ' low' : '');
+  stock.textContent = p.stock <= 0 ? 'غير متوفر حاليًا' : p.stock <= 3 ? `آخر ${p.stock} قطع` : 'متوفر';
+  $('#qtyValue').value = 1;
+  const addBtn = $('#modalAdd');
+  addBtn.disabled = p.stock <= 0;
+  addBtn.textContent = p.stock <= 0 ? 'غير متوفر' : 'أضف للسلة';
+  $('#productModal').hidden = false;
+  $('#productOverlay').hidden = false;
+  document.body.classList.add('no-scroll');
+}
+
+function closeProduct() {
+  $('#productModal').hidden = true;
+  $('#productOverlay').hidden = true;
+  document.body.classList.remove('no-scroll');
+}
+
+function bumpQty(delta) {
+  const p = state.modalProduct;
+  if (!p) return;
+  state.modalQty = Math.max(1, Math.min(p.stock || 1, state.modalQty + delta));
+  $('#qtyValue').value = state.modalQty;
+}
+
+/* ------------------------------- checkout -------------------------------- */
+
+function renderCheckout() {
+  if (!state.cart.length) {
+    location.hash = '#/';
+    return;
+  }
+  const subtotal = cartSubtotal();
+  const shipping = shippingFor(subtotal);
+  $('#summaryItems').innerHTML = state.cart.map((line) => {
+    const p = productOf(line.productId);
+    return `<div class="summary-item">
+      <img src="${esc(imgOf(p))}" alt="">
+      <span class="si-name">${esc(p.name)} <span class="si-qty">× ${line.qty}</span></span>
+      <span class="si-price">${esc(fmt(p.price * line.qty))}</span>
+    </div>`;
+  }).join('');
+  $('#sumSubtotal').textContent = fmt(subtotal);
+  $('#sumShippingRow').hidden = !shipping && !(Number(state.settings.freeShippingOver) > 0);
+  $('#sumShipping').textContent = shipping ? fmt(shipping) : 'مجاني';
+  $('#sumTotal').textContent = fmt(subtotal + shipping);
+
+  $('#payList').innerHTML = state.paymentMethods.map((m) => `
+    <label class="pay-option ${state.selectedPayment === m.id ? 'selected' : ''}">
+      <input type="radio" name="payment" value="${esc(m.id)}" ${state.selectedPayment === m.id ? 'checked' : ''}>
+      <span class="pay-ic">${esc(m.icon || '💳')}</span>
+      <span>
+        <b>${esc(m.name)}</b>
+        <small>${esc((m.instructions || '').slice(0, 60))}${(m.instructions || '').length > 60 ? '…' : ''}</small>
+      </span>
+    </label>`).join('');
+
+  const noPayments = state.paymentMethods.length === 0;
+  const noneBox = $('#payNone');
+  if (noneBox) noneBox.hidden = !noPayments;
+  const placeBtn = $('#placeOrderBtn');
+  if (placeBtn) placeBtn.disabled = noPayments;
+  renderPayDetails();
+}
+
+function renderPayDetails() {
+  const method = state.paymentMethods.find((m) => m.id === state.selectedPayment);
+  const box = $('#payDetails');
+  if (!method) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = `
+    <h4>حوّل المبلغ على:</h4>
+    <div class="pay-account">
+      <span>${esc(method.account || '—')}</span>
+      <button class="copy-btn" type="button" data-copy="${esc(method.account || '')}">نسخ</button>
+    </div>
+    <p>${esc(method.instructions || '')}</p>
+    <p class="small muted">المبلغ المطلوب: <b style="color:var(--gold)">${esc(fmt(cartSubtotal() + shippingFor(cartSubtotal())))}</b></p>`;
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(reader.result);
+      img.onload = () => {
+        const max = 1400;
+        let { width, height } = img;
+        if (width > max || height > max) {
+          const scale = max / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#0b0d14';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch {
+          resolve(reader.result);
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function submitOrder(event) {
+  event.preventDefault();
+  const form = event.target;
+  const errorBox = $('#checkoutError');
+  errorBox.hidden = true;
+
+  const payload = {
+    customerName: form.customerName.value.trim(),
+    phone: form.phone.value.trim(),
+    email: form.email.value.trim(),
+    address: form.address.value.trim(),
+    note: form.note.value.trim(),
+    paymentMethodId: state.selectedPayment,
+    proof: state.proof,
+    items: state.cart.map((line) => ({ productId: line.productId, qty: line.qty })),
+  };
+
+  if (payload.customerName.length < 2) return showCheckoutError('اكتب اسمك');
+  if (payload.phone.replace(/\D/g, '').length < 8) return showCheckoutError('رقم الموبايل غير صحيح');
+  if (!payload.paymentMethodId) return showCheckoutError('اختار طريقة الدفع');
+  if (!payload.proof) return showCheckoutError('ارفع صورة إثبات الدفع');
+
+  const btn = $('#placeOrderBtn');
+  btn.disabled = true;
+  btn.textContent = 'بنرسل الطلب…';
+  try {
+    const data = await api('/api/orders', { method: 'POST', body: JSON.stringify(payload) });
+    const order = data.order;
+    sessionStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
+    state.cart = [];
+    saveCart();
+    showSuccess(order, payload.phone);
+    location.hash = '#/success';
+  } catch (err) {
+    showCheckoutError(err.message);
+    btn.disabled = false;
+    btn.textContent = 'تأكيد الطلب';
+  }
+}
+
+function showCheckoutError(message) {
+  const box = $('#checkoutError');
+  box.textContent = message;
+  box.hidden = false;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function showSuccess(order, phone) {
+  $('#successCode').textContent = order.code;
+  $('#successTotal').textContent = fmt(order.total);
+  $('#successItems').innerHTML = order.items.map((item) => `
+    <div class="summary-item">
+      <img src="${esc(item.image || placeholderImage(item.name))}" alt="">
+      <span class="si-name">${esc(item.name)} <span class="si-qty">× ${item.qty}</span></span>
+      <span class="si-price">${esc(fmt(item.price * item.qty))}</span>
+    </div>`).join('');
+  const link = $('#successTrack');
+  link.href = '#/track';
+  link.dataset.code = order.code;
+  link.dataset.phone = phone || '';
+}
+
+/* -------------------------------- tracking ------------------------------- */
+
+async function runTrack(code, phone) {
+  const box = $('#trackResult');
+  const errorBox = $('#trackError');
+  errorBox.hidden = true;
+  box.hidden = true;
+  try {
+    const data = await api(`/api/orders/track?code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}`);
+    const order = data.order;
+    box.innerHTML = `
+      <div class="order-head">
+        <div><span class="muted small">كود الطلب</span><br><b>${esc(order.code)}</b></div>
+        <span class="status-pill ${esc(order.status)}">${esc(order.statusLabel)}</span>
+      </div>
+      <div class="summary-items">
+        ${order.items.map((item) => `
+          <div class="summary-item">
+            <img src="${esc(item.image || placeholderImage(item.name))}" alt="">
+            <span class="si-name">${esc(item.name)} <span class="si-qty">× ${item.qty}</span></span>
+            <span class="si-price">${esc(fmt(item.price * item.qty))}</span>
+          </div>`).join('')}
+      </div>
+      <div class="summary-row"><span>طريقة الدفع</span><b>${esc(order.paymentMethodName || '—')}</b></div>
+      <div class="summary-row total"><span>الإجمالي</span><b>${esc(fmt(order.total))}</b></div>
+      ${order.adminNote ? `<div class="pay-details"><h4>ملاحظة من الإدارة:</h4><p>${esc(order.adminNote)}</p></div>` : ''}
+      <h3 style="margin:22px 0 0;font-size:15px">حالة الطلب</h3>
+      <ul class="timeline">
+        ${order.history.map((h) => `
+          <li>
+            <div class="tl-title">${esc(statusText(h.status))}</div>
+            <div class="tl-meta">${esc(formatDate(h.at))} — ${esc(h.by || '')}</div>
+            ${h.note ? `<div class="tl-meta">${esc(h.note)}</div>` : ''}
+          </li>`).join('')}
+      </ul>`;
+    box.hidden = false;
+  } catch (err) {
+    errorBox.textContent = err.message;
+    errorBox.hidden = false;
+  }
+}
+
+function statusText(status) {
+  return ({
+    pending_payment: 'بانتظار تأكيد الدفع',
+    confirmed: 'تم تأكيد الدفع',
+    delivered: 'تم التسليم',
+    rejected: 'الطلب مرفوض',
+    canceled: 'الطلب ملغي',
+  })[status] || status;
+}
+
+function formatDate(iso) {
+  try {
+    return new Date(iso).toLocaleString('ar-EG-u-nu-latn', {
+      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+/* --------------------------------- router -------------------------------- */
+
+function showView(id) {
+  $$('.view').forEach((view) => { view.hidden = view.id !== id; });
+}
+
+function route() {
+  const hash = location.hash || '#/';
+  if (hash.startsWith('#/checkout')) {
+    showView('view-checkout');
+    renderCheckout();
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+    return;
+  }
+  if (hash.startsWith('#/success')) {
+    const saved = sessionStorage.getItem(LAST_ORDER_KEY);
+    showView('view-success');
+    if (saved) {
+      try {
+        const order = JSON.parse(saved);
+        const phone = $('#successTrack').dataset.phone || '';
+        showSuccess(order, phone);
+      } catch { /* ignore */ }
+    }
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (hash.startsWith('#/track')) {
+    showView('view-track');
+    window.scrollTo(0, 0);
+    return;
+  }
+  showView('view-home');
+  if (hash === '#products') {
+    const el = $('#products');
+    if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  }
+}
+
+/* --------------------------------- events -------------------------------- */
+
+function bindEvents() {
+  document.addEventListener('click', (event) => {
+    const addBtn = event.target.closest('[data-add]');
+    if (addBtn) {
+      event.stopPropagation();
+      addToCart(addBtn.dataset.add, 1);
+      return;
+    }
+    const card = event.target.closest('[data-product]');
+    if (card) { openProduct(card.dataset.product); return; }
+
+    const catBtn = event.target.closest('[data-cat]');
+    if (catBtn) {
+      state.categoryId = catBtn.dataset.cat;
+      renderProducts();
+      const el = $('#products');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    const inc = event.target.closest('[data-inc]');
+    if (inc) { const line = state.cart.find((l) => l.productId === inc.dataset.inc); if (line) setQty(line.productId, line.qty + 1); return; }
+    const dec = event.target.closest('[data-dec]');
+    if (dec) { const line = state.cart.find((l) => l.productId === dec.dataset.dec); if (line) setQty(line.productId, line.qty - 1); return; }
+    const rm = event.target.closest('[data-remove]');
+    if (rm) { setQty(rm.dataset.remove, 0); return; }
+
+    const copy = event.target.closest('[data-copy]');
+    if (copy) {
+      const text = copy.dataset.copy;
+      navigator.clipboard?.writeText(text).then(
+        () => toast('تم النسخ', 'ok'),
+        () => toast('انسخ الرقم يدويًا', 'err')
+      );
+      return;
+    }
+  });
+
+  $('#cartBtn').addEventListener('click', openCart);
+  $('#cartBtnMobile').addEventListener('click', openCart);
+  $('#cartClose').addEventListener('click', closeCart);
+  $('#drawerOverlay').addEventListener('click', closeCart);
+  $('#productClose').addEventListener('click', closeProduct);
+  $('#productOverlay').addEventListener('click', closeProduct);
+
+  $('#qtyMinus').addEventListener('click', () => bumpQty(-1));
+  $('#qtyPlus').addEventListener('click', () => bumpQty(1));
+  $('#qtyValue').addEventListener('change', (event) => {
+    const p = state.modalProduct;
+    const value = Math.max(1, Math.min(p ? p.stock || 1 : 1, Math.round(Number(event.target.value) || 1)));
+    state.modalQty = value;
+    event.target.value = value;
+  });
+  $('#modalAdd').addEventListener('click', () => {
+    if (!state.modalProduct) return;
+    addToCart(state.modalProduct.id, state.modalQty);
+    closeProduct();
+  });
+
+  $('#goCheckout').addEventListener('click', () => {
+    closeCart();
+    location.hash = '#/checkout';
+  });
+  $('#clearCart').addEventListener('click', () => {
+    state.cart = [];
+    saveCart();
+    toast('تم تفريغ السلة');
+  });
+
+  $('#sortSelect').addEventListener('change', (event) => {
+    state.sort = event.target.value;
+    renderProducts();
+  });
+
+  $$('.js-search').forEach((input) => {
+    input.addEventListener('input', (event) => {
+      state.query = event.target.value;
+      $$('.js-search').forEach((other) => { if (other !== event.target) other.value = event.target.value; });
+      renderProducts();
+    });
+  });
+
+  $('#checkoutForm').addEventListener('submit', submitOrder);
+
+  $('#payList').addEventListener('change', (event) => {
+    if (event.target.name !== 'payment') return;
+    state.selectedPayment = event.target.value;
+    $$('.pay-option').forEach((opt) => opt.classList.toggle('selected', opt.querySelector('input').value === state.selectedPayment));
+    renderPayDetails();
+  });
+
+  $('#proofDrop').addEventListener('click', () => $('#proofInput').click());
+  $('#proofInput').addEventListener('change', async (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('اختار صورة صحيحة', 'err'); return; }
+    if (file.size > 8 * 1024 * 1024) { toast('الصورة أكبر من 8 ميجا', 'err'); return; }
+    try {
+      state.proof = await fileToDataUrl(file);
+      const preview = $('#proofPreview');
+      preview.src = state.proof;
+      preview.hidden = false;
+      $('.drop-ic').hidden = true;
+      $('.drop-txt').textContent = 'تم اختيار الصورة — اضغط للتغيير';
+      $('#proofDrop').classList.add('filled');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('#trackForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const form = event.target;
+    runTrack(form.code.value.trim(), form.phone.value.trim());
+  });
+
+  $('#successTrack').addEventListener('click', () => {
+    const link = $('#successTrack');
+    setTimeout(() => {
+      const codeInput = $('#trackForm').code;
+      const phoneInput = $('#trackForm').phone;
+      if (link.dataset.code) codeInput.value = link.dataset.code;
+      if (link.dataset.phone) phoneInput.value = link.dataset.phone;
+      if (codeInput.value && phoneInput.value) runTrack(codeInput.value, phoneInput.value);
+    }, 60);
+  });
+
+  window.addEventListener('hashchange', route);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { closeCart(); closeProduct(); }
+  });
+}
+
+boot();

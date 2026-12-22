@@ -1,0 +1,230 @@
+'use strict';
+
+/* End-to-end smoke test: node test/smoke.js [baseUrl] */
+
+const BASE = process.argv[2] || 'http://localhost:3000';
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function ok(name, condition, extra) {
+  if (condition) {
+    pass += 1;
+    console.log('  ✓ ' + name);
+  } else {
+    fail += 1;
+    failures.push(name + (extra ? ' — ' + JSON.stringify(extra).slice(0, 300) : ''));
+    console.log('  ✗ ' + name + (extra ? ' — ' + JSON.stringify(extra).slice(0, 300) : ''));
+  }
+}
+
+async function call(path, options = {}, cookie = '') {
+  const res = await fetch(BASE + path, {
+    ...options,
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  let data = null;
+  const type = res.headers.get('content-type') || '';
+  if (type.includes('application/json')) {
+    try { data = await res.json(); } catch { data = null; }
+  } else {
+    data = await res.arrayBuffer();
+  }
+  return { status: res.status, data, headers: res.headers, type };
+}
+
+const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+(async () => {
+  console.log('\n== public storefront / defaults ==');
+  const boot = await call('/api/bootstrap');
+  ok('bootstrap 200', boot.status === 200);
+  ok('5 categories seeded', (boot.data.categories || []).length === 5, boot.data.categories && boot.data.categories.length);
+  ok('14 products seeded', (boot.data.products || []).length === 14);
+  ok('4 payment methods seeded (all hidden)', (boot.data.paymentMethods || []).length === 0);
+  ok('no payment method is live by default', (boot.data.paymentMethods || []).length === 0, boot.data.paymentMethods);
+  ok('currency is configurable and set', typeof boot.data.settings.currency === 'string' && boot.data.settings.currency.length > 0, boot.data.settings.currency);
+  ok('currency position is set', ['before', 'after'].includes(boot.data.settings.currencyPosition), boot.data.settings.currencyPosition);
+
+  const productA = boot.data.products[0];
+  const productB = boot.data.products[1];
+  const stockA = productA.stock;
+
+  console.log('\n== ordering is blocked until a payment route is configured ==');
+  const blocked = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'تست', phone: '01000000000', paymentMethodId: 'pm_bank', items: [{ productId: productA.id, qty: 1 }], proof: PROOF }),
+  });
+  ok('order with disabled payment method rejected', blocked.status === 400, blocked.data);
+
+  console.log('\n== admin auth + roles ==');
+  const noAuth = await call('/api/admin/state');
+  ok('admin state needs login', noAuth.status === 401);
+  const badLogin = await call('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: 'admin', password: 'wrong' }) });
+  ok('wrong password rejected', badLogin.status === 401);
+
+  const login = await call('/api/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin@12345' }),
+  });
+  ok('login works', login.status === 200 && !!login.data.admin, login.data);
+  ok('first account is the owner', login.data.admin.role === 'owner', login.data.admin);
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  ok('session cookie set', cookie.startsWith('sid='), cookie);
+
+  const state = await call('/api/admin/state', {}, cookie);
+  ok('admin state 200', state.status === 200);
+  ok('all 4 payment methods visible to admin', state.data.paymentMethods.length === 4);
+  ok('orders visible to admin', state.data.orders.length >= 2);
+
+  console.log('\n== payment route setup guard ==');
+  const activateEmpty = await call(`/api/admin/payment-methods/${state.data.paymentMethods[0].id}`, {
+    method: 'PUT', body: JSON.stringify({ active: true }),
+  }, cookie);
+  ok('cannot activate a method without a destination', activateEmpty.status === 400, activateEmpty.data);
+
+  const configured = await call(`/api/admin/payment-methods/${state.data.paymentMethods[0].id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ account: 'IBAN GB00 TEST 0000 1111', instructions: 'حوّل على الحساب ده وارفع صورة التحويل', active: true }),
+  }, cookie);
+  ok('configure + activate payment method', configured.status === 200 && configured.data.paymentMethod.active === true, configured.data);
+  const publicAfter = await call('/api/bootstrap');
+  ok('active method now public', publicAfter.data.paymentMethods.length === 1);
+
+  console.log('\n== order flow ==');
+  const badOrder = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'تست', phone: '01000000000', paymentMethodId: state.data.paymentMethods[0].id, items: [{ productId: productA.id, qty: 1 }] }),
+  });
+  ok('order without proof rejected', badOrder.status === 400, badOrder.data);
+
+  const orderRes = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({
+      customerName: 'أحمد تجريبي',
+      phone: '01099998888',
+      email: 'test@example.com',
+      address: 'الإسكندرية',
+      note: 'اختبار',
+      paymentMethodId: state.data.paymentMethods[0].id,
+      proof: PROOF,
+      items: [{ productId: productA.id, qty: 2 }, { productId: productB.id, qty: 1 }],
+    }),
+  });
+  ok('order created', orderRes.status === 200 && !!orderRes.data.order, orderRes.data);
+  const order = orderRes.data.order;
+  ok('server computed total', order.total === productA.price * 2 + productB.price, { got: order.total });
+  ok('order starts pending payment', order.status === 'pending_payment');
+  ok('order has readable code', /^ES-[A-Z0-9]{5}$/.test(order.code), order.code);
+
+  const afterOrder = await call('/api/bootstrap');
+  ok('stock decremented', afterOrder.data.products.find((p) => p.id === productA.id).stock === stockA - 2);
+
+  console.log('\n== payment proof privacy ==');
+  const track = await call(`/api/orders/track?code=${order.code}&phone=01099998888`);
+  ok('track works', track.status === 200);
+  ok('public tracking carries no proof', !JSON.stringify(track.data).includes('proof'), Object.keys(track.data.order));
+  const adminState = await call('/api/admin/state', {}, cookie);
+  const adminOrderRow = adminState.data.orders.find((o) => o.code === order.code);
+  ok('admin sees a proof url, not a file path', !!adminOrderRow.proofUrl && adminOrderRow.proof === undefined, adminOrderRow.proofUrl);
+  ok('proof url points at an admin route', adminOrderRow.proofUrl.startsWith('/api/admin/proofs/'), adminOrderRow.proofUrl);
+  const proofAnon = await call(adminOrderRow.proofUrl);
+  ok('proof is not public', proofAnon.status === 401, proofAnon.status);
+  const proofAdmin = await call(adminOrderRow.proofUrl, {}, cookie);
+  ok('proof loads for an authorized admin', proofAdmin.status === 200 && /image\//.test(proofAdmin.type), { status: proofAdmin.status, type: proofAdmin.type });
+  const proofWrongRoute = await call(adminOrderRow.proofUrl.replace('/api/admin/proofs/', '/uploads/'));
+  ok('proof is not reachable through the public upload path', proofWrongRoute.status === 404, proofWrongRoute.status);
+
+  console.log('\n== order management ==');
+  const confirm = await call(`/api/admin/orders/${adminOrderRow.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'confirmed', statusNote: 'تم استلام التحويل' }) }, cookie);
+  ok('confirm payment', confirm.status === 200 && confirm.data.order.status === 'confirmed', confirm.data);
+  const deliver = await call(`/api/admin/orders/${adminOrderRow.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'delivered' }) }, cookie);
+  ok('mark delivered', deliver.data.order.status === 'delivered');
+
+  const order2 = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'رفض تجريبي', phone: '01011112222', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productA.id, qty: 3 }] }),
+  });
+  const state2 = await call('/api/admin/state', {}, cookie);
+  const row2 = state2.data.orders.find((o) => o.code === order2.data.order.code);
+  const stockBeforeReject = state2.data.products.find((p) => p.id === productA.id).stock;
+  await call(`/api/admin/orders/${row2.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'rejected' }) }, cookie);
+  const state3 = await call('/api/admin/state', {}, cookie);
+  ok('reject restores stock', state3.data.products.find((p) => p.id === productA.id).stock === stockBeforeReject + 3);
+
+  console.log('\n== catalog management ==');
+  const cat = await call('/api/admin/categories', { method: 'POST', body: JSON.stringify({ name: 'قسم اختبار', icon: '🧪', color: '#12ab34' }) }, cookie);
+  ok('create category', cat.status === 200 && !!cat.data.category);
+  const newCatId = cat.data.category.id;
+  const prod = await call('/api/admin/products', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'منتج اختبار', categoryId: newCatId, price: 123, stock: 7, description: 'وصف', featured: true }),
+  }, cookie);
+  ok('create product', prod.status === 200 && prod.data.product.price === 123);
+  const newProdId = prod.data.product.id;
+  const upd = await call(`/api/admin/products/${newProdId}`, { method: 'PUT', body: JSON.stringify({ price: 150, stock: 9 }) }, cookie);
+  ok('update product', upd.data.product.price === 150 && upd.data.product.stock === 9);
+  const delCatUsed = await call(`/api/admin/categories/${newCatId}`, { method: 'DELETE' }, cookie);
+  ok('cannot delete category with products', delCatUsed.status === 409);
+  const publicNow = await call('/api/bootstrap');
+  ok('new product visible publicly', publicNow.data.products.some((p) => p.id === newProdId));
+  ok('new category visible publicly', publicNow.data.categories.some((c) => c.id === newCatId));
+  await call(`/api/admin/products/${newProdId}`, { method: 'DELETE' }, cookie);
+  const delCat = await call(`/api/admin/categories/${newCatId}`, { method: 'DELETE' }, cookie);
+  ok('delete empty category', delCat.status === 200);
+
+  console.log('\n== settings ==');
+  const set = await call('/api/admin/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ currency: '€', currencyPosition: 'after', siteName: 'إسلام' }),
+  }, cookie);
+  ok('currency + position configurable', set.status === 200 && set.data.settings.currency === '€' && set.data.settings.currencyPosition === 'after', set.data && set.data.settings);
+  const bootEuro = await call('/api/bootstrap');
+  ok('storefront sees new currency', bootEuro.data.settings.currency === '€');
+
+  console.log('\n== multi-admin + owner controls ==');
+  const adm = await call('/api/admin/admins', { method: 'POST', body: JSON.stringify({ name: 'مشرف تاني', username: 'mod1', password: 'Secret12345' }) }, cookie);
+  ok('owner adds a second admin', adm.status === 200 && adm.data.admin.role === 'admin', adm.data);
+  const dupAdmin = await call('/api/admin/admins', { method: 'POST', body: JSON.stringify({ name: 'مكرر', username: 'mod1', password: 'Secret12345' }) }, cookie);
+  ok('duplicate username blocked', dupAdmin.status === 409);
+
+  const modLogin = await call('/api/admin/login', { method: 'POST', body: JSON.stringify({ username: 'mod1', password: 'Secret12345' }) });
+  ok('second admin signs in separately', modLogin.status === 200);
+  const modCookie = (modLogin.headers.get('set-cookie') || '').split(';')[0];
+  const modState = await call('/api/admin/state', {}, modCookie);
+  ok('second admin has full store access', modState.status === 200 && modState.data.products.length >= 13);
+  const modCreateAdmin = await call('/api/admin/admins', { method: 'POST', body: JSON.stringify({ name: 'x', username: 'x1', password: 'Secret12345' }) }, modCookie);
+  ok('non-owner cannot create admins', modCreateAdmin.status === 403, modCreateAdmin.data);
+  const modDeleteOwner = await call(`/api/admin/admins/${login.data.admin.id}`, { method: 'DELETE' }, modCookie);
+  ok('non-owner cannot revoke the owner', modDeleteOwner.status === 403);
+
+  const promote = await call(`/api/admin/admins/${adm.data.admin.id}`, { method: 'PUT', body: JSON.stringify({ role: 'owner' }) }, cookie);
+  ok('owner can promote another owner', promote.status === 200 && promote.data.admin.role === 'owner', promote.data);
+  const demoteLast = await call(`/api/admin/admins/${adm.data.admin.id}`, { method: 'PUT', body: JSON.stringify({ role: 'admin' }) }, cookie);
+  ok('two owners: demotion allowed', demoteLast.status === 200 && demoteLast.data.admin.role === 'admin');
+  const demoteSelfLast = await call(`/api/admin/admins/${login.data.admin.id}`, { method: 'PUT', body: JSON.stringify({ role: 'admin' }) }, cookie);
+  ok('last owner cannot demote themselves', demoteSelfLast.status === 409, demoteSelfLast.data);
+  const delLastOwner = await call(`/api/admin/admins/${login.data.admin.id}`, { method: 'DELETE' }, cookie);
+  ok('last owner cannot be deleted', delLastOwner.status === 409, delLastOwner.data);
+  const delAdmin = await call(`/api/admin/admins/${adm.data.admin.id}`, { method: 'DELETE' }, cookie);
+  ok('owner can revoke an admin', delAdmin.status === 200);
+
+  const logout = await call('/api/admin/logout', { method: 'POST', body: '{}' }, cookie);
+  ok('logout works', logout.status === 200);
+  const afterLogout = await call('/api/admin/state', {}, cookie);
+  ok('session invalid after logout', afterLogout.status === 401);
+
+  console.log(`\n${fail === 0 ? 'ALL PASS' : 'FAILURES'} — ${pass} passed, ${fail} failed`);
+  if (fail) {
+    console.log('\nFailures:');
+    failures.forEach((f) => console.log('  - ' + f));
+    process.exit(1);
+  }
+})().catch((err) => {
+  console.error('TEST CRASH:', err);
+  process.exit(1);
+});

@@ -1,0 +1,978 @@
+'use strict';
+
+/**
+ * Store server — zero dependencies.
+ *   node server.js
+ * Env: PORT (default 3000), HOST (default 0.0.0.0), ADMIN_PASSWORD (first-run admin password)
+ */
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const db = require('./lib/db');
+const auth = require('./lib/auth');
+
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const MAX_BODY = 12 * 1024 * 1024; // 12 MB (proof screenshots arrive as base64)
+
+const STATUSES = ['pending_payment', 'confirmed', 'delivered', 'rejected', 'canceled'];
+const STATUS_LABELS = {
+  pending_payment: 'بانتظار تأكيد الدفع',
+  confirmed: 'تم تأكيد الدفع',
+  delivered: 'تم التسليم',
+  rejected: 'مرفوض',
+  canceled: 'ملغي',
+};
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const bad = (msg) => new HttpError(400, msg);
+const notFound = (msg = 'غير موجود') => new HttpError(404, msg);
+const forbidden = (msg = 'مش مسموح') => new HttpError(403, msg);
+
+function json(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        reject(new HttpError(413, 'الملف أكبر من المسموح'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(bad('صيغة البيانات غير صحيحة'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function parseCookies(req) {
+  const out = {};
+  const header = req.headers.cookie;
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (forwarded) return String(forwarded).split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+
+/* ------------------------------- validation ----------------------- */
+
+function str(value, max, field) {
+  const out = String(value == null ? '' : value).trim();
+  if (out.length > max) throw bad(`${field}: أطول من المسموح (${max} حرف)`);
+  return out;
+}
+
+function requireStr(value, max, field, min = 1) {
+  const out = str(value, max, field);
+  if (out.length < min) throw bad(`${field} مطلوب`);
+  return out;
+}
+
+function numberIn(value, min, max, field) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw bad(`${field} لازم يكون رقم`);
+  if (n < min || n > max) throw bad(`${field} لازم يكون بين ${min} و ${max}`);
+  return n;
+}
+
+function bool(value) {
+  return value === true || value === 'true' || value === 1 || value === '1';
+}
+
+function normalizePhone(value) {
+  return String(value || '').replace(/[^\d]/g, '');
+}
+
+function publicSettings(settings) {
+  return { ...settings };
+}
+
+function slugify(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'cat';
+}
+
+/* ------------------------------- images --------------------------- */
+
+const IMAGE_TYPES = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+
+function decodeDataUrl(dataUrl) {
+  const match = /^data:([a-z/+.-]+);base64,(.+)$/i.exec(String(dataUrl || ''));
+  if (!match) throw bad('الصورة غير صالحة');
+  const ext = IMAGE_TYPES[match[1].toLowerCase()];
+  if (!ext) throw bad('نوع الصورة غير مدعوم (PNG أو JPG أو WEBP أو GIF)');
+  const buffer = Buffer.from(match[2], 'base64');
+  if (buffer.length > 5 * 1024 * 1024) throw bad('حجم الصورة أكبر من 5 ميجا');
+  return { ext, buffer };
+}
+
+/** Catalog images are public (they are shown on the storefront). */
+function savePublicImage(dataUrl) {
+  const { ext, buffer } = decodeDataUrl(dataUrl);
+  const name = 'u_' + crypto.randomBytes(8).toString('hex') + '.' + ext;
+  fs.writeFileSync(path.join(db.UPLOAD_DIR, name), buffer);
+  return '/uploads/' + name;
+}
+
+/** Payment proofs are private: they live outside the public folder and are only
+ *  served through an authenticated admin route. Returns the stored file name. */
+function saveProofImage(dataUrl) {
+  const { ext, buffer } = decodeDataUrl(dataUrl);
+  const name = 'proof_' + crypto.randomBytes(10).toString('hex') + '.' + ext;
+  fs.writeFileSync(path.join(db.PROOF_DIR, name), buffer);
+  return name;
+}
+
+function normalizeImage(value, field) {
+  const raw = str(value, 4 * 1024 * 1024, field);
+  if (!raw) return '';
+  if (raw.startsWith('data:')) return savePublicImage(raw);
+  if (/^\/uploads\/[A-Za-z0-9._-]+$/.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw) && raw.length < 1000) return raw;
+  throw bad(`${field}: صورة غير صالحة`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin bootstrap                                                     */
+/* ------------------------------------------------------------------ */
+
+function ensureAdmin() {
+  const state = db.getState();
+  if (state.admins.length) return;
+  const password = process.env.ADMIN_PASSWORD || 'Admin@12345';
+  state.admins.push({
+    id: db.uid('a_'),
+    username: 'admin',
+    name: 'المدير',
+    role: 'owner',
+    passwordHash: auth.hashPassword(password),
+    createdAt: db.nowIso(),
+    lastLoginAt: '',
+  });
+  db.save();
+  console.log('\n  أول تشغيل: تم إنشاء حساب مالك (Owner)');
+  console.log('  اسم المستخدم: admin');
+  console.log('  كلمة المرور:  ' + password);
+  console.log('  (غيّرها من لوحة التحكم ← المشرفون)\n');
+}
+
+/* ------------------------------------------------------------------ */
+/* API handlers                                                        */
+/* ------------------------------------------------------------------ */
+
+function apiBootstrap(ctx) {
+  const state = db.getState();
+  const categories = state.categories.filter((c) => c.active !== false).sort((a, b) => a.sort - b.sort);
+  const products = state.products.filter((p) => p.active !== false).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const paymentMethods = state.paymentMethods.filter((m) => m.active !== false).sort((a, b) => a.sort - b.sort);
+  return {
+    settings: publicSettings(state.settings),
+    categories,
+    products,
+    paymentMethods,
+  };
+}
+
+function apiCreateOrder(ctx) {
+  const state = db.getState();
+  const body = ctx.body || {};
+
+  const customerName = requireStr(body.customerName, 80, 'الاسم', 2);
+  const phone = normalizePhone(body.phone);
+  if (phone.length < 8 || phone.length > 15) throw bad('رقم الموبايل غير صحيح');
+  const email = str(body.email, 120, 'الإيميل');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('الإيميل غير صحيح');
+  const address = str(body.address, 200, 'العنوان');
+  const note = str(body.note, 600, 'الملاحظات');
+
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (!rawItems.length) throw bad('السلة فاضية');
+  if (rawItems.length > 40) throw bad('عدد المنتجات في الطلب كبير');
+
+  const paymentMethod = state.paymentMethods.find((m) => m.id === body.paymentMethodId && m.active !== false);
+  if (!paymentMethod) throw bad('اختار طريقة دفع صحيحة');
+
+  let proof = '';
+  if (body.proof) proof = saveProofImage(body.proof);
+  if (paymentMethod.requiresProof !== false && !proof) throw bad('ارفع صورة إثبات الدفع');
+
+  // Merge duplicate lines, validate stock and build server-side pricing.
+  const merged = new Map();
+  for (const item of rawItems) {
+    const productId = String(item && item.productId || '');
+    const qty = Math.round(Number(item && item.qty));
+    if (!productId) throw bad('منتج غير معروف في السلة');
+    if (!Number.isFinite(qty) || qty < 1 || qty > 99) throw bad('كمية غير صحيحة');
+    merged.set(productId, (merged.get(productId) || 0) + qty);
+  }
+
+  const items = [];
+  for (const [productId, qty] of merged) {
+    const product = state.products.find((p) => p.id === productId && p.active !== false);
+    if (!product) throw bad('منتج في السلة مش متاح');
+    if (product.stock < qty) throw bad(`الكمية المتاحة من «${product.name}» هي ${product.stock} بس`);
+    items.push({ productId: product.id, name: product.name, price: product.price, qty, image: product.image });
+  }
+
+  const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  const settings = state.settings;
+  let shipping = Number(settings.shippingFee) || 0;
+  const freeOver = Number(settings.freeShippingOver) || 0;
+  if (freeOver > 0 && subtotal >= freeOver) shipping = 0;
+
+  const order = {
+    id: db.uid('o_'),
+    code: db.orderCode(),
+    customerName,
+    phone,
+    email,
+    address,
+    note,
+    items,
+    subtotal,
+    shipping,
+    total: subtotal + shipping,
+    paymentMethodId: paymentMethod.id,
+    paymentMethodName: paymentMethod.name,
+    proof,
+    status: 'pending_payment',
+    adminNote: '',
+    stockRestored: false,
+    history: [
+      {
+        at: db.nowIso(),
+        status: 'pending_payment',
+        by: 'العميل',
+        note: 'تم إنشاء الطلب ورفع إثبات الدفع',
+      },
+    ],
+    createdAt: db.nowIso(),
+    updatedAt: db.nowIso(),
+  };
+
+  for (const item of items) {
+    const product = state.products.find((p) => p.id === item.productId);
+    product.stock -= item.qty;
+  }
+
+  state.orders.unshift(order);
+  db.save();
+
+  return {
+    order: {
+      code: order.code,
+      status: order.status,
+      statusLabel: STATUS_LABELS[order.status],
+      total: order.total,
+      items: order.items,
+      paymentMethodName: order.paymentMethodName,
+      createdAt: order.createdAt,
+    },
+  };
+}
+
+function apiTrackOrder(ctx) {
+  const state = db.getState();
+  const code = str(ctx.url.searchParams.get('code'), 20, 'كود الطلب').toUpperCase();
+  const phone = normalizePhone(ctx.url.searchParams.get('phone'));
+  if (!code || !phone) throw bad('اكتب كود الطلب ورقم الموبايل');
+  const order = state.orders.find((o) => o.code.toUpperCase() === code);
+  if (!order || normalizePhone(order.phone) !== phone) {
+    throw notFound('مفيش طلب بالكود والرقم دول');
+  }
+  return {
+    order: {
+      code: order.code,
+      status: order.status,
+      statusLabel: STATUS_LABELS[order.status],
+      items: order.items,
+      subtotal: order.subtotal,
+      shipping: order.shipping,
+      total: order.total,
+      paymentMethodName: order.paymentMethodName,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+      history: order.history,
+      adminNote: order.adminNote,
+    },
+  };
+}
+
+/* ------------------------------- admin auth ----------------------- */
+
+function apiLogin(ctx) {
+  const state = db.getState();
+  const ip = clientIp(ctx.req);
+  if (auth.tooManyAttempts(ip)) throw new HttpError(429, 'محاولات كتير غلط. استنى 15 دقيقة وحاول تاني.');
+  const username = str(ctx.body.username, 60, 'اسم المستخدم').toLowerCase();
+  const password = String(ctx.body.password || '');
+  const admin = state.admins.find((a) => a.username.toLowerCase() === username);
+  if (!admin || !auth.verifyPassword(password, admin.passwordHash)) {
+    auth.noteFailedLogin(ip);
+    throw new HttpError(401, 'اسم المستخدم أو كلمة المرور غلط');
+  }
+  auth.clearLoginAttempts(ip);
+  admin.lastLoginAt = db.nowIso();
+  db.save();
+  const token = auth.createSession(admin.id);
+  ctx.res.setHeader(
+    'Set-Cookie',
+    `sid=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 24 * 3600}`
+  );
+  return { admin: adminPublic(admin) };
+}
+
+function apiLogout(ctx) {
+  auth.destroySession(ctx.token);
+  ctx.res.setHeader('Set-Cookie', 'sid=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0');
+  return { ok: true };
+}
+
+function adminPublic(admin) {
+  return {
+    id: admin.id,
+    username: admin.username,
+    name: admin.name,
+    role: admin.role || 'admin',
+    createdAt: admin.createdAt,
+    lastLoginAt: admin.lastLoginAt,
+  };
+}
+
+/** Orders never expose the stored proof path; the admin UI uses proofUrl. */
+function adminOrder(order) {
+  const { proof, ...rest } = order;
+  return {
+    ...rest,
+    hasProof: !!proof,
+    proofUrl: proof ? `/api/admin/proofs/${order.id}` : '',
+  };
+}
+
+function apiGetProof(ctx) {
+  const state = db.getState();
+  const order = state.orders.find((o) => o.id === ctx.params.id);
+  if (!order || !order.proof) throw notFound('مفيش إثبات دفع للطلب ده');
+  const name = path.basename(order.proof);
+  const file = path.join(db.PROOF_DIR, name);
+  if (!fs.existsSync(file)) throw notFound('ملف الإثبات مش موجود');
+  const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+  const ext = path.extname(name).toLowerCase();
+  ctx.res.writeHead(200, {
+    'Content-Type': types[ext] || 'application/octet-stream',
+    'Content-Disposition': 'inline',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(file).pipe(ctx.res);
+  return undefined;
+}
+
+function apiAdminState(ctx) {
+  const state = db.getState();
+  const stats = buildStats(state);
+  return {
+    admin: adminPublic(ctx.admin),
+    settings: state.settings,
+    categories: state.categories.slice().sort((a, b) => a.sort - b.sort),
+    products: state.products.slice().sort((a, b) => (a.sort || 0) - (b.sort || 0)),
+    paymentMethods: state.paymentMethods.slice().sort((a, b) => a.sort - b.sort),
+    orders: state.orders.map(adminOrder),
+    admins: state.admins.map(adminPublic),
+    stats,
+    statusLabels: STATUS_LABELS,
+  };
+}
+
+function buildStats(state) {
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const orders = state.orders;
+  const paid = orders.filter((o) => o.status === 'confirmed' || o.status === 'delivered');
+  return {
+    ordersTotal: orders.length,
+    ordersToday: orders.filter((o) => new Date(o.createdAt).getTime() >= startOfToday).length,
+    pending: orders.filter((o) => o.status === 'pending_payment').length,
+    confirmed: orders.filter((o) => o.status === 'confirmed').length,
+    delivered: orders.filter((o) => o.status === 'delivered').length,
+    rejected: orders.filter((o) => o.status === 'rejected' || o.status === 'canceled').length,
+    revenue: paid.reduce((sum, o) => sum + (o.total || 0), 0),
+    products: state.products.length,
+    lowStock: state.products.filter((p) => p.active !== false && p.stock <= 3).length,
+    categories: state.categories.length,
+    admins: state.admins.length,
+  };
+}
+
+/* ------------------------------- admin CRUD ----------------------- */
+
+function findOrThrow(list, id, label) {
+  const item = list.find((x) => x.id === id);
+  if (!item) throw notFound(`${label} غير موجود`);
+  return item;
+}
+
+function apiCreateProduct(ctx) {
+  const state = db.getState();
+  const b = ctx.body || {};
+  const category = findOrThrow(state.categories, String(b.categoryId || ''), 'القسم');
+  const product = {
+    id: db.uid('p_'),
+    name: requireStr(b.name, 120, 'اسم المنتج', 2),
+    categoryId: category.id,
+    description: str(b.description, 2000, 'الوصف'),
+    price: numberIn(b.price, 0, 1000000, 'السعر'),
+    oldPrice: b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0,
+    stock: Math.round(numberIn(b.stock, 0, 100000, 'المخزون')),
+    image: normalizeImage(b.image, 'الصورة'),
+    featured: bool(b.featured),
+    active: b.active === undefined ? true : bool(b.active),
+    sort: b.sort ? numberIn(b.sort, 0, 9999, 'الترتيب') : state.products.length + 1,
+    createdAt: db.nowIso(),
+  };
+  state.products.push(product);
+  db.save();
+  return { product };
+}
+
+function apiUpdateProduct(ctx) {
+  const state = db.getState();
+  const product = findOrThrow(state.products, ctx.params.id, 'المنتج');
+  const b = ctx.body || {};
+  if (b.name !== undefined) product.name = requireStr(b.name, 120, 'اسم المنتج', 2);
+  if (b.categoryId !== undefined) {
+    const category = findOrThrow(state.categories, String(b.categoryId), 'القسم');
+    product.categoryId = category.id;
+  }
+  if (b.description !== undefined) product.description = str(b.description, 2000, 'الوصف');
+  if (b.price !== undefined) product.price = numberIn(b.price, 0, 1000000, 'السعر');
+  if (b.oldPrice !== undefined) product.oldPrice = b.oldPrice ? numberIn(b.oldPrice, 0, 1000000, 'السعر قبل الخصم') : 0;
+  if (b.stock !== undefined) product.stock = Math.round(numberIn(b.stock, 0, 100000, 'المخزون'));
+  if (b.image !== undefined) product.image = normalizeImage(b.image, 'الصورة');
+  if (b.featured !== undefined) product.featured = bool(b.featured);
+  if (b.active !== undefined) product.active = bool(b.active);
+  if (b.sort !== undefined) product.sort = numberIn(b.sort, 0, 9999, 'الترتيب');
+  db.save();
+  return { product };
+}
+
+function apiDeleteProduct(ctx) {
+  const state = db.getState();
+  const index = state.products.findIndex((p) => p.id === ctx.params.id);
+  if (index === -1) throw notFound('المنتج غير موجود');
+  state.products.splice(index, 1);
+  db.save();
+  return { ok: true };
+}
+
+function apiCreateCategory(ctx) {
+  const state = db.getState();
+  const b = ctx.body || {};
+  const name = requireStr(b.name, 60, 'اسم القسم', 2);
+  const category = {
+    id: db.uid('c_'),
+    name,
+    slug: str(b.slug, 40, 'الرابط') || slugify(name),
+    icon: str(b.icon, 8, 'الأيقونة') || '🏷️',
+    color: /^#[0-9a-fA-F]{6}$/.test(String(b.color || '')) ? b.color : '#7c5cff',
+    image: normalizeImage(b.image, 'صورة القسم'),
+    sort: b.sort ? numberIn(b.sort, 0, 9999, 'الترتيب') : state.categories.length + 1,
+    active: b.active === undefined ? true : bool(b.active),
+  };
+  state.categories.push(category);
+  db.save();
+  return { category };
+}
+
+function apiUpdateCategory(ctx) {
+  const state = db.getState();
+  const category = findOrThrow(state.categories, ctx.params.id, 'القسم');
+  const b = ctx.body || {};
+  if (b.name !== undefined) category.name = requireStr(b.name, 60, 'اسم القسم', 2);
+  if (b.slug !== undefined) category.slug = str(b.slug, 40, 'الرابط') || category.slug;
+  if (b.icon !== undefined) category.icon = str(b.icon, 8, 'الأيقونة');
+  if (b.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(String(b.color))) category.color = b.color;
+  if (b.image !== undefined) category.image = normalizeImage(b.image, 'صورة القسم');
+  if (b.sort !== undefined) category.sort = numberIn(b.sort, 0, 9999, 'الترتيب');
+  if (b.active !== undefined) category.active = bool(b.active);
+  db.save();
+  return { category };
+}
+
+function apiDeleteCategory(ctx) {
+  const state = db.getState();
+  const category = findOrThrow(state.categories, ctx.params.id, 'القسم');
+  const used = state.products.filter((p) => p.categoryId === category.id).length;
+  if (used) throw new HttpError(409, `القسم فيه ${used} منتج. انقلهم لقسم تاني أو احذفهم الأول.`);
+  state.categories = state.categories.filter((c) => c.id !== category.id);
+  db.save();
+  return { ok: true };
+}
+
+function apiCreatePaymentMethod(ctx) {
+  const state = db.getState();
+  const b = ctx.body || {};
+  const method = {
+    id: db.uid('pm_'),
+    name: requireStr(b.name, 60, 'اسم طريقة الدفع', 2),
+    icon: str(b.icon, 8, 'الأيقونة') || '💳',
+    account: str(b.account, 200, 'بيانات الحساب'),
+    instructions: str(b.instructions, 800, 'التعليمات'),
+    requiresProof: b.requiresProof === undefined ? true : bool(b.requiresProof),
+    active: b.active === undefined ? true : bool(b.active),
+    sort: b.sort ? numberIn(b.sort, 0, 9999, 'الترتيب') : state.paymentMethods.length + 1,
+  };
+  if (method.active && !method.account.trim()) throw bad('أضف بيانات الحساب قبل تفعيل طريقة الدفع');
+  state.paymentMethods.push(method);
+  db.save();
+  return { paymentMethod: method };
+}
+
+function apiUpdatePaymentMethod(ctx) {
+  const state = db.getState();
+  const method = findOrThrow(state.paymentMethods, ctx.params.id, 'طريقة الدفع');
+  const b = ctx.body || {};
+  if (b.name !== undefined) method.name = requireStr(b.name, 60, 'اسم طريقة الدفع', 2);
+  if (b.icon !== undefined) method.icon = str(b.icon, 8, 'الأيقونة');
+  if (b.account !== undefined) method.account = str(b.account, 200, 'بيانات الحساب');
+  if (b.instructions !== undefined) method.instructions = str(b.instructions, 800, 'التعليمات');
+  if (b.requiresProof !== undefined) method.requiresProof = bool(b.requiresProof);
+  if (b.active !== undefined) method.active = bool(b.active);
+  if (b.sort !== undefined) method.sort = numberIn(b.sort, 0, 9999, 'الترتيب');
+  if (method.active && !String(method.account || '').trim()) {
+    throw bad('أضف بيانات الحساب قبل تفعيل طريقة الدفع');
+  }
+  db.save();
+  return { paymentMethod: method };
+}
+
+function apiDeletePaymentMethod(ctx) {
+  const state = db.getState();
+  const method = findOrThrow(state.paymentMethods, ctx.params.id, 'طريقة الدفع');
+  state.paymentMethods = state.paymentMethods.filter((m) => m.id !== method.id);
+  db.save();
+  return { ok: true };
+}
+
+function apiUpdateOrder(ctx) {
+  const state = db.getState();
+  const order = findOrThrow(state.orders, ctx.params.id, 'الطلب');
+  const b = ctx.body || {};
+  let changed = false;
+
+  if (b.status !== undefined) {
+    const next = String(b.status);
+    if (!STATUSES.includes(next)) throw bad('حالة غير معروفة');
+    if (next !== order.status) {
+      const closing = next === 'rejected' || next === 'canceled';
+      const wasClosing = order.status === 'rejected' || order.status === 'canceled';
+      if (closing && !wasClosing && !order.stockRestored) {
+        for (const item of order.items) {
+          const product = state.products.find((p) => p.id === item.productId);
+          if (product) product.stock += item.qty;
+        }
+        order.stockRestored = true;
+      }
+      if (!closing && wasClosing && order.stockRestored) {
+        for (const item of order.items) {
+          const product = state.products.find((p) => p.id === item.productId);
+          if (product) product.stock = Math.max(0, product.stock - item.qty);
+        }
+        order.stockRestored = false;
+      }
+      order.history.push({
+        at: db.nowIso(),
+        status: next,
+        by: ctx.admin.name || ctx.admin.username,
+        note: str(b.statusNote, 300, 'ملاحظة') || '',
+      });
+      order.status = next;
+      changed = true;
+    }
+  }
+
+  if (b.adminNote !== undefined) {
+    order.adminNote = str(b.adminNote, 600, 'ملاحظة الإدارة');
+    changed = true;
+  }
+
+  if (changed) {
+    order.updatedAt = db.nowIso();
+    db.save();
+  }
+  return { order };
+}
+
+function apiDeleteOrder(ctx) {
+  const state = db.getState();
+  const index = state.orders.findIndex((o) => o.id === ctx.params.id);
+  if (index === -1) throw notFound('الطلب غير موجود');
+  state.orders.splice(index, 1);
+  db.save();
+  return { ok: true };
+}
+
+function apiUpdateSettings(ctx) {
+  const state = db.getState();
+  const b = ctx.body || {};
+  const s = state.settings;
+  if (b.siteName !== undefined) s.siteName = requireStr(b.siteName, 40, 'اسم المتجر', 1);
+  if (b.tagline !== undefined) s.tagline = str(b.tagline, 120, 'الوصف القصير');
+  if (b.currency !== undefined) s.currency = requireStr(b.currency, 8, 'العملة', 1);
+  if (b.currencyPosition !== undefined) s.currencyPosition = b.currencyPosition === 'after' ? 'after' : 'before';
+  if (b.announcement !== undefined) s.announcement = str(b.announcement, 300, 'الشريط المتحرك');
+  if (b.heroBadge !== undefined) s.heroBadge = str(b.heroBadge, 60, 'شارة الهيرو');
+  if (b.heroTitle !== undefined) s.heroTitle = str(b.heroTitle, 120, 'عنوان الهيرو');
+  if (b.heroSub !== undefined) s.heroSub = str(b.heroSub, 300, 'نص الهيرو');
+  if (b.heroCta !== undefined) s.heroCta = str(b.heroCta, 40, 'زر الهيرو');
+  if (b.whatsapp !== undefined) s.whatsapp = normalizePhone(b.whatsapp).slice(0, 15);
+  if (b.phone !== undefined) s.phone = str(b.phone, 40, 'الهاتف');
+  if (b.email !== undefined) s.email = str(b.email, 120, 'الإيميل');
+  if (b.address !== undefined) s.address = str(b.address, 200, 'العنوان');
+  if (b.workHours !== undefined) s.workHours = str(b.workHours, 120, 'مواعيد العمل');
+  if (b.shippingFee !== undefined) s.shippingFee = numberIn(b.shippingFee, 0, 100000, 'الشحن');
+  if (b.freeShippingOver !== undefined) s.freeShippingOver = numberIn(b.freeShippingOver, 0, 1000000, 'الشحن المجاني');
+  if (b.orderNote !== undefined) s.orderNote = str(b.orderNote, 400, 'ملاحظة الطلب');
+  if (b.showAdminLink !== undefined) s.showAdminLink = bool(b.showAdminLink);
+  if (b.social && typeof b.social === 'object') {
+    s.social = {
+      facebook: str(b.social.facebook, 300, 'فيسبوك'),
+      instagram: str(b.social.instagram, 300, 'إنستجرام'),
+      telegram: str(b.social.telegram, 300, 'تليجرام'),
+      tiktok: str(b.social.tiktok, 300, 'تيك توك'),
+    };
+  }
+  db.save();
+  return { settings: s };
+}
+
+function requireOwner(ctx) {
+  if ((ctx.admin.role || 'admin') !== 'owner') {
+    throw forbidden('إدارة المشرفين صلاحية المالك بس');
+  }
+}
+
+function ownerCount(state) {
+  return state.admins.filter((a) => (a.role || 'admin') === 'owner').length;
+}
+
+function apiCreateAdmin(ctx) {
+  requireOwner(ctx);
+  const state = db.getState();
+  const b = ctx.body || {};
+  const username = requireStr(b.username, 40, 'اسم المستخدم', 3).toLowerCase();
+  if (!/^[a-z0-9._-]+$/.test(username)) throw bad('اسم المستخدم بالإنجليزي والأرقام بس');
+  if (state.admins.some((a) => a.username.toLowerCase() === username)) throw new HttpError(409, 'اسم المستخدم محجوز');
+  const password = String(b.password || '');
+  if (password.length < 8) throw bad('كلمة المرور لازم 8 حروف على الأقل');
+  const admin = {
+    id: db.uid('a_'),
+    username,
+    name: requireStr(b.name, 60, 'الاسم', 2),
+    role: 'admin',
+    passwordHash: auth.hashPassword(password),
+    createdAt: db.nowIso(),
+    lastLoginAt: '',
+  };
+  state.admins.push(admin);
+  db.save();
+  return { admin: adminPublic(admin) };
+}
+
+function apiUpdateAdmin(ctx) {
+  requireOwner(ctx);
+  const state = db.getState();
+  const admin = findOrThrow(state.admins, ctx.params.id, 'المشرف');
+  const b = ctx.body || {};
+  if (b.name !== undefined) admin.name = requireStr(b.name, 60, 'الاسم', 2);
+  if (b.role !== undefined) {
+    const nextRole = b.role === 'owner' ? 'owner' : 'admin';
+    const currentRole = admin.role || 'admin';
+    if (nextRole !== currentRole) {
+      if (currentRole === 'owner' && ownerCount(state) <= 1) {
+        throw new HttpError(409, 'لازم يفضل مالك واحد على الأقل للمتجر');
+      }
+      admin.role = nextRole;
+    }
+  }
+  if (b.password !== undefined) {
+    const password = String(b.password || '');
+    if (password.length < 8) throw bad('كلمة المرور لازم 8 حروف على الأقل');
+    admin.passwordHash = auth.hashPassword(password);
+    if (admin.id !== ctx.admin.id) auth.destroySessionsFor(admin.id);
+  }
+  db.save();
+  return { admin: adminPublic(admin) };
+}
+
+function apiDeleteAdmin(ctx) {
+  requireOwner(ctx);
+  const state = db.getState();
+  const admin = findOrThrow(state.admins, ctx.params.id, 'المشرف');
+  if ((admin.role || 'admin') === 'owner' && ownerCount(state) <= 1) {
+    throw new HttpError(409, 'مينفعش تحذف المالك الوحيد للمتجر');
+  }
+  if (state.admins.length <= 1) throw new HttpError(409, 'لازم يفضل مشرف واحد على الأقل');
+  state.admins = state.admins.filter((a) => a.id !== admin.id);
+  auth.destroySessionsFor(admin.id);
+  db.save();
+  return { ok: true, deletedSelf: admin.id === ctx.admin.id };
+}
+
+function apiChangePassword(ctx) {
+  const state = db.getState();
+  const admin = findOrThrow(state.admins, ctx.admin.id, 'المشرف');
+  const current = String((ctx.body || {}).current || '');
+  const next = String((ctx.body || {}).next || '');
+  if (!auth.verifyPassword(current, admin.passwordHash)) throw bad('كلمة المرور الحالية غلط');
+  if (next.length < 8) throw bad('كلمة المرور الجديدة لازم 8 حروف على الأقل');
+  admin.passwordHash = auth.hashPassword(next);
+  db.save();
+  auth.destroySessionsFor(admin.id);
+  return { ok: true };
+}
+
+function apiUpload(ctx) {
+  const url = saveDataUrlImage((ctx.body || {}).dataUrl);
+  return { url };
+}
+
+/* ------------------------------------------------------------------ */
+/* Routes                                                              */
+/* ------------------------------------------------------------------ */
+
+const routes = [
+  { method: 'GET', path: '/api/bootstrap', handler: apiBootstrap },
+  { method: 'POST', path: '/api/orders', handler: apiCreateOrder },
+  { method: 'GET', path: '/api/orders/track', handler: apiTrackOrder },
+  { method: 'POST', path: '/api/admin/login', handler: apiLogin },
+  { method: 'POST', path: '/api/admin/logout', handler: apiLogout, admin: true },
+  { method: 'GET', path: '/api/admin/state', handler: apiAdminState, admin: true },
+  { method: 'GET', path: '/api/admin/proofs/:id', handler: apiGetProof, admin: true },
+  { method: 'POST', path: '/api/admin/upload', handler: apiUpload, admin: true },
+  { method: 'POST', path: '/api/admin/products', handler: apiCreateProduct, admin: true },
+  { method: 'PUT', path: '/api/admin/products/:id', handler: apiUpdateProduct, admin: true },
+  { method: 'DELETE', path: '/api/admin/products/:id', handler: apiDeleteProduct, admin: true },
+  { method: 'POST', path: '/api/admin/categories', handler: apiCreateCategory, admin: true },
+  { method: 'PUT', path: '/api/admin/categories/:id', handler: apiUpdateCategory, admin: true },
+  { method: 'DELETE', path: '/api/admin/categories/:id', handler: apiDeleteCategory, admin: true },
+  { method: 'POST', path: '/api/admin/payment-methods', handler: apiCreatePaymentMethod, admin: true },
+  { method: 'PUT', path: '/api/admin/payment-methods/:id', handler: apiUpdatePaymentMethod, admin: true },
+  { method: 'DELETE', path: '/api/admin/payment-methods/:id', handler: apiDeletePaymentMethod, admin: true },
+  { method: 'PATCH', path: '/api/admin/orders/:id', handler: apiUpdateOrder, admin: true },
+  { method: 'DELETE', path: '/api/admin/orders/:id', handler: apiDeleteOrder, admin: true },
+  { method: 'PUT', path: '/api/admin/settings', handler: apiUpdateSettings, admin: true },
+  { method: 'POST', path: '/api/admin/admins', handler: apiCreateAdmin, admin: true },
+  { method: 'PUT', path: '/api/admin/admins/:id', handler: apiUpdateAdmin, admin: true },
+  { method: 'DELETE', path: '/api/admin/admins/:id', handler: apiDeleteAdmin, admin: true },
+  { method: 'POST', path: '/api/admin/password', handler: apiChangePassword, admin: true },
+];
+
+function matchRoute(method, pathname) {
+  for (const route of routes) {
+    if (route.method !== method) continue;
+    const want = route.path.split('/');
+    const got = pathname.split('/');
+    if (want.length !== got.length) continue;
+    const params = {};
+    let ok = true;
+    for (let i = 0; i < want.length; i += 1) {
+      if (want[i].startsWith(':')) params[want[i].slice(1)] = decodeURIComponent(got[i]);
+      else if (want[i] !== got[i]) { ok = false; break; }
+    }
+    if (ok) return { route, params };
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Static files                                                        */
+/* ------------------------------------------------------------------ */
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function serveFile(res, filePath, { cache = false } = {}) {
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('الصفحة غير موجودة');
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': stat.size,
+      'Cache-Control': cache ? 'public, max-age=604800' : 'no-cache',
+    });
+    fs.createReadStream(filePath).pipe(res);
+  });
+}
+
+function handleStatic(req, res, pathname) {
+  if (pathname === '/' || pathname === '/index.html') {
+    return serveFile(res, path.join(PUBLIC_DIR, 'index.html'));
+  }
+  if (pathname === '/admin' || pathname === '/admin/') {
+    return serveFile(res, path.join(PUBLIC_DIR, 'admin.html'));
+  }
+  if (pathname.startsWith('/uploads/')) {
+    const name = path.basename(pathname);
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) return serveFile(res, '/nonexistent');
+    return serveFile(res, path.join(db.UPLOAD_DIR, name), { cache: true });
+  }
+  const safe = pathname.replace(/^\/+/, '');
+  if (safe.includes('..')) return serveFile(res, '/nonexistent');
+  return serveFile(res, path.join(PUBLIC_DIR, safe));
+}
+
+/* ------------------------------------------------------------------ */
+/* Order spam guard                                                    */
+/* ------------------------------------------------------------------ */
+
+const orderAttempts = new Map();
+function checkOrderRate(ip) {
+  const now = Date.now();
+  const entry = orderAttempts.get(ip) || { count: 0, first: now };
+  if (now - entry.first > 60 * 60 * 1000) {
+    entry.count = 0;
+    entry.first = now;
+  }
+  entry.count += 1;
+  orderAttempts.set(ip, entry);
+  if (entry.count > 25) throw new HttpError(429, 'طلبات كتير من نفس الجهاز. حاول بعد شوية.');
+}
+
+/* ------------------------------------------------------------------ */
+/* Server                                                              */
+/* ------------------------------------------------------------------ */
+
+const server = http.createServer(async (req, res) => {
+  const started = Date.now();
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let pathname = url.pathname;
+  try { pathname = decodeURIComponent(pathname); } catch { /* keep raw */ }
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+
+  const match = matchRoute(req.method, pathname);
+
+  if (!match) {
+    if (pathname.startsWith('/api/')) return json(res, 404, { error: 'مسار غير موجود' });
+    return handleStatic(req, res, pathname);
+  }
+
+  const ctx = { req, res, url, params: match.params, body: {}, token: parseCookies(req).sid, admin: null };
+
+  try {
+    if (['POST', 'PUT', 'PATCH'].includes(req.method)) ctx.body = await readBody(req);
+
+    if (match.route.admin) {
+      const session = auth.getSession(ctx.token);
+      if (!session) throw new HttpError(401, 'لازم تسجل دخول');
+      const state = db.getState();
+      const admin = state.admins.find((a) => a.id === session.adminId);
+      if (!admin) {
+        auth.destroySession(ctx.token);
+        throw new HttpError(401, 'الحساب ده مش موجود');
+      }
+      ctx.admin = admin;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/orders') checkOrderRate(clientIp(req));
+
+    const result = await match.route.handler(ctx);
+    if (result !== undefined) json(res, 200, result);
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) console.error('[api]', pathname, err);
+    json(res, status, { error: err.message || 'حصل خطأ غير متوقع' });
+  } finally {
+    if (process.env.LOG_REQUESTS) console.log(req.method, pathname, res.statusCode, Date.now() - started + 'ms');
+  }
+});
+
+setInterval(auth.pruneSessions, 30 * 60 * 1000).unref();
+
+db.init()
+  .then(() => {
+    ensureAdmin();
+    server.listen(PORT, HOST, () => {
+      console.log(`\n  متجر ${db.getState().settings.siteName} شغّال على http://localhost:${PORT}`);
+      console.log(`  لوحة التحكم: http://localhost:${PORT}/admin\n`);
+    });
+  })
+  .catch((err) => {
+    console.error('failed to start:', err);
+    process.exit(1);
+  });
+
+process.on('SIGINT', () => {
+  db.save().finally(() => process.exit(0));
+});
