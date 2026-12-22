@@ -302,6 +302,36 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
     ok('unlink clears the chat id', st2.data.linked === false, st2.data);
   }
 
+  console.log('\n== stock + order progress ==');
+  const stockProd = await call('/api/admin/products', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'منتج مخزون', categoryId: productA.categoryId, price: 10, stock: 1 }),
+  }, cookie);
+  const spId = stockProd.data.product.id;
+  const buyLast = await call('/api/orders', { method: 'POST', body: JSON.stringify({ customerName: 'مخزون', phone: '01077778888', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: spId, qty: 1 }] }) });
+  ok('last unit can be ordered', buyLast.status === 200, buyLast.data);
+  const sellOut = await call('/api/orders', { method: 'POST', body: JSON.stringify({ customerName: 'مخزون', phone: '01077778888', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: spId, qty: 1 }] }) });
+  ok('sold-out product cannot be ordered', sellOut.status === 400, sellOut.status);
+  const soldState = await call('/api/admin/state', {}, cookie);
+  ok('stock reached zero', soldState.data.products.find((p) => p.id === spId).stock === 0);
+  const afterOut = await call('/api/bootstrap');
+  ok('storefront sees it out of stock', afterOut.data.products.find((p) => p.id === spId).stock === 0);
+  await call(`/api/admin/products/${spId}`, { method: 'DELETE' }, cookie);
+
+  const shipOrder = await call('/api/orders', { method: 'POST', body: JSON.stringify({ customerName: 'شحن', phone: '01066665555', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productB.id, qty: 1 }] }) });
+  const shipId = shipOrder.data.order.code;
+  const listNow = await call('/api/admin/state', {}, cookie);
+  const shipRow = listNow.data.orders.find((o) => o.code === shipId);
+  await call(`/api/admin/orders/${shipRow.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'confirmed' }) }, cookie);
+  const toShipped = await call(`/api/admin/orders/${shipRow.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'shipped' }) }, cookie);
+  ok('admin can mark an order shipped', toShipped.status === 200 && toShipped.data.order.status === 'shipped', toShipped.data.order && toShipped.data.order.status);
+  const shippedState = (await call('/api/admin/state', {}, cookie)).data;
+  const shippedRow = shippedState.orders.find((o) => o.code === shipId);
+  ok('admin sees the shipped state', shippedRow.status === 'shipped', shippedRow && shippedRow.status);
+  ok('shipped is labelled in Arabic for the admin', shippedState.statusLabels.shipped === 'تم الشحن', shippedState.statusLabels.shipped);
+  const trackShipped = await call(`/api/orders/track?code=${shipId}&phone=01066665555`);
+  ok('buyer sees the shipped state', trackShipped.data.order.status === 'shipped' && trackShipped.data.order.statusLabel === 'تم الشحن', trackShipped.data.order.statusLabel);
+
   console.log('\n== settings ==');
   const set = await call('/api/admin/settings', {
     method: 'PUT',

@@ -227,7 +227,7 @@ function productCard(p, compact) {
       <div class="prod-media">
         <img src="${esc(imgOf(p))}" alt="${esc(p.name)}" loading="lazy">
         ${off ? `<span class="badge">خصم ${off}%</span>` : ''}
-        ${out ? '<span class="badge soft">خلص</span>' : ''}
+        ${out ? '<span class="badge out">خلص من المخزون</span>' : ''}
       </div>
       <div class="prod-body">
         <span class="prod-cat">${esc(cat ? cat.name : '')}</span>
@@ -484,8 +484,25 @@ function renderCheckout() {
   const noPayments = state.paymentMethods.length === 0;
   const noneBox = $('#payNone');
   if (noneBox) noneBox.hidden = !noPayments;
+
+  // A product can sell out while it sits in a cart: say so before checkout.
+  const short = state.cart
+    .map((line) => ({ product: productOf(line.productId), qty: line.qty }))
+    .filter((line) => line.product && line.qty > line.product.stock);
+  const stockBox = $('#stockWarn');
+  if (stockBox) {
+    if (short.length) {
+      stockBox.hidden = false;
+      stockBox.innerHTML = 'المخزون اتغير: ' + short.map((line) =>
+        `<b>${esc(line.product.name)}</b> (متاح ${line.product.stock})`).join('، ') + ' — عدّل الكمية من السلة الأول.';
+    } else {
+      stockBox.hidden = true;
+      stockBox.textContent = '';
+    }
+  }
+
   const placeBtn = $('#placeOrderBtn');
-  if (placeBtn) placeBtn.disabled = noPayments;
+  if (placeBtn) placeBtn.disabled = noPayments || short.length > 0;
   renderPayDetails();
 }
 
@@ -664,6 +681,25 @@ function formatDate(iso) {
 
 /* -------------------------------- account -------------------------------- */
 
+const ORDER_FLOW = [
+  ['pending_payment', 'تم الطلب'],
+  ['confirmed', 'تم تأكيد الدفع'],
+  ['shipped', 'تم الشحن'],
+  ['delivered', 'تم التسليم'],
+];
+
+/** A simple progress line: done steps in blue, the current one highlighted. */
+function orderSteps(order) {
+  if (order.status === 'canceled' || order.status === 'rejected') {
+    return `<p class="acc-stopped">${esc(order.statusLabel || (order.status === 'canceled' ? 'ملغي' : 'مرفوض'))}</p>`;
+  }
+  const index = Math.max(0, ORDER_FLOW.findIndex(([key]) => key === order.status));
+  return `<ol class="acc-steps">${ORDER_FLOW.map(([key, label], i) => {
+    const cls = i < index ? 'done' : i === index ? 'now' : '';
+    return `<li class="${cls}"><span></span>${esc(label)}</li>`;
+  }).join('')}</ol>`;
+}
+
 function renderAccount() {
   const authBox = $('#accountAuth');
   const panel = $('#accountPanel');
@@ -681,12 +717,13 @@ function renderAccount() {
       <article class="acc-order">
         <div class="acc-order-top">
           <b>${esc(order.code)}</b>
-          <span class="pill">${esc(order.statusLabel || order.status)}</span>
+          <span class="pill ${esc(order.status)}">${esc(order.statusLabel || order.status)}</span>
         </div>
         <p class="muted small">${esc(new Date(order.createdAt).toLocaleString('ar-EG'))} — ${esc(fmt(order.total))}</p>
         <ul class="acc-items">
           ${order.items.map((item) => `<li>${esc(item.name)} × ${item.qty}</li>`).join('')}
         </ul>
+        ${orderSteps(order)}
         <button class="ghost-btn sm" type="button" data-track-order="${esc(order.code)}">تفاصيل وتتبع</button>
       </article>`).join('')
     : '<p class="muted">مفيش طلبات على الحساب ده لحد الآن.</p>';

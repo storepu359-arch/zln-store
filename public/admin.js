@@ -362,6 +362,12 @@ function openOrder(id) {
   const actions = [];
   if (order.status === 'pending_payment') {
     actions.push(`<button class="btn primary sm" type="button" data-order-status="confirmed" data-id="${esc(order.id)}">تأكيد الدفع</button>`);
+    if (order.status === 'confirmed') {
+      actions.push(`<button class="btn primary sm" type="button" data-order-status="shipped" data-id="${esc(order.id)}">تم الشحن</button>`);
+    }
+    if (order.status === 'shipped') {
+      actions.push(`<button class="btn primary sm" type="button" data-order-status="delivered" data-id="${esc(order.id)}">تم التسليم</button>`);
+    }
     actions.push(`<button class="btn ghost sm" type="button" data-order-status="rejected" data-id="${esc(order.id)}">رفض الطلب</button>`);
   } else if (order.status === 'confirmed') {
     actions.push(`<button class="btn primary sm" type="button" data-order-status="delivered" data-id="${esc(order.id)}">تم التسليم</button>`);

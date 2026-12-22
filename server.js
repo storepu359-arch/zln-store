@@ -20,14 +20,18 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 12 * 1024 * 1024; // 12 MB (proof screenshots arrive as base64)
 
-const STATUSES = ['pending_payment', 'confirmed', 'delivered', 'rejected', 'canceled'];
+const STATUSES = ['pending_payment', 'confirmed', 'shipped', 'delivered', 'rejected', 'canceled'];
 const STATUS_LABELS = {
   pending_payment: 'بانتظار تأكيد الدفع',
   confirmed: 'تم تأكيد الدفع',
+  shipped: 'تم الشحن',
   delivered: 'تم التسليم',
   rejected: 'مرفوض',
   canceled: 'ملغي',
 };
+
+/** The order's normal path, used for the buyer's progress steps. */
+const STATUS_FLOW = ['pending_payment', 'confirmed', 'shipped', 'delivered'];
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -790,12 +794,13 @@ function buildStats(state) {
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const orders = state.orders;
-  const paid = orders.filter((o) => o.status === 'confirmed' || o.status === 'delivered');
+  const paid = orders.filter((o) => o.status === 'confirmed' || o.status === 'shipped' || o.status === 'delivered');
   return {
     ordersTotal: orders.length,
     ordersToday: orders.filter((o) => new Date(o.createdAt).getTime() >= startOfToday).length,
     pending: orders.filter((o) => o.status === 'pending_payment').length,
     confirmed: orders.filter((o) => o.status === 'confirmed').length,
+    shipped: orders.filter((o) => o.status === 'shipped').length,
     delivered: orders.filter((o) => o.status === 'delivered').length,
     rejected: orders.filter((o) => o.status === 'rejected' || o.status === 'canceled').length,
     revenue: paid.reduce((sum, o) => sum + (o.total || 0), 0),

@@ -1052,6 +1052,7 @@ select option { background: #14161f; color: var(--text); }
 .status-pill.pending_payment { background: rgba(255, 176, 32, 0.14); color: #ffce7a; border-color: rgba(255, 176, 32, 0.4); }
 .status-pill.confirmed { background: rgba(34, 211, 238, 0.13); color: #7ee7f7; border-color: rgba(34, 211, 238, 0.4); }
 .status-pill.delivered { background: rgba(52, 211, 153, 0.13); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
+.status-pill.shipped { background: rgba(96, 165, 250, 0.13); color: #93c5fd; border-color: rgba(96, 165, 250, 0.4); }
 .status-pill.rejected, .status-pill.canceled { background: rgba(255, 93, 115, 0.13); color: #ffb3bf; border-color: rgba(255, 93, 115, 0.4); }
 
 .timeline { list-style: none; margin: 18px 0 0; padding: 0; position: relative; }
@@ -1102,3 +1103,47 @@ select option { background: #14161f; color: var(--text); }
 .acc-items { margin: 8px 0 12px; padding-inline-start: 18px; color: inherit; font-size: 13px; opacity: .85; }
 .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(91,124,250,.16); color: #9db0ff; }
 .ghost-btn.sm { padding: 7px 12px; font-size: 13px; }
+
+/* ---------------------- stock + order progress --------------------------- */
+.badge.out {
+  background: rgba(255, 92, 92, 0.16);
+  color: #ff9b9b;
+  border: 1px solid rgba(255, 92, 92, 0.35);
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+}
+.add-btn:disabled { opacity: .4; cursor: not-allowed; }
+.acc-steps {
+  list-style: none;
+  display: flex;
+  gap: 6px;
+  margin: 12px 0 14px;
+  padding: 0;
+  font-size: 11.5px;
+}
+.acc-steps li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  text-align: center;
+  position: relative;
+}
+.acc-steps li span {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.acc-steps li.done { color: #9db0ff; }
+.acc-steps li.done span { background: rgba(91, 124, 250, 0.55); }
+.acc-steps li.now { color: #fff; font-weight: 700; }
+.acc-steps li.now span { background: linear-gradient(90deg, #5b7cfa, #7a5bfa); }
+.acc-stopped { color: #ff9b9b; font-size: 12.5px; margin: 10px 0 12px; }
+.pill.confirmed { background: rgba(91, 124, 250, .18); color: #a8b8ff; }
+.pill.shipped { background: rgba(120, 180, 255, .18); color: #b6d4ff; }
+.pill.delivered { background: rgba(60, 200, 140, .16); color: #86e3b6; }
+.pill.canceled, .pill.rejected { background: rgba(255, 92, 92, .16); color: #ff9b9b; }
