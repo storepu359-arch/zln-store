@@ -931,8 +931,11 @@ async function migrateDiskImages() {
   let changed = false;
   for (const order of state.orders) {
     if (!order.proof || order.proof.startsWith('file:') || order.proof.startsWith('data:')) continue;
-    const file = path.join(db.PROOF_DIR, path.basename(order.proof));
-    if (!fs.existsSync(file)) continue;
+    const name = path.basename(order.proof);
+    // Older orders kept a file name on the server disk; the bundled sample proof
+    // is also accepted so the seeded orders stay viewable on a fresh host.
+    const file = [path.join(db.PROOF_DIR, name), path.join(__dirname, 'assets', name)].find((p) => fs.existsSync(p));
+    if (!file) continue;
     try {
       const buffer = fs.readFileSync(file);
       const ext = path.extname(file).toLowerCase();
