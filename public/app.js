@@ -454,6 +454,7 @@ function renderCheckout() {
       set('customerName', state.customer.name);
       set('phone', state.customer.phone);
       set('email', state.customer.email);
+      set('telegram', state.customer.telegram);
     }
   }
   const subtotal = cartSubtotal();
@@ -565,6 +566,7 @@ async function submitOrder(event) {
     customerName: form.customerName.value.trim(),
     phone: form.phone.value.trim(),
     email: form.email.value.trim(),
+    telegram: form.telegram ? form.telegram.value.trim() : '',
     address: form.address.value.trim(),
     note: form.note.value.trim(),
     paymentMethodId: state.selectedPayment,
@@ -803,6 +805,7 @@ function bindAccountEvents() {
             name: fd.get('name'),
             email: fd.get('email'),
             phone: fd.get('phone'),
+            telegram: fd.get('telegram'),
             password: fd.get('password'),
           }),
         });

@@ -156,10 +156,14 @@
                 <input name="email" type="email" autocomplete="email" placeholder="name@example.com">
               </label>
               <label class="field">
-                <span>المحافظة / المدينة <em>(اختياري)</em></span>
-                <input name="address" autocomplete="address-level2" placeholder="الإسكندرية">
+                <span>اسم تليجرام <em>(اختياري)</em></span>
+                <input name="telegram" placeholder="username@">
               </label>
             </div>
+            <label class="field">
+              <span>المحافظة / المدينة <em>(اختياري)</em></span>
+              <input name="address" autocomplete="address-level2" placeholder="الإسكندرية">
+            </label>
             <label class="field">
               <span>ملاحظات <em>(اختياري)</em></span>
               <textarea name="note" rows="2" placeholder="أي تفاصيل تحب تضيفها للطلب"></textarea>
@@ -266,6 +270,7 @@
             <label class="field"><span>الاسم</span><input name="name" required autocomplete="name" placeholder="اسمك"></label>
             <label class="field"><span>الإيميل</span><input name="email" type="email" autocomplete="email" required placeholder="name@example.com"></label>
             <label class="field"><span>رقم الموبايل (اختياري)</span><input name="phone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx"></label>
+            <label class="field"><span>اسم تليجرام (اختياري)</span><input name="telegram" placeholder="username@"></label>
             <label class="field"><span>كلمة المرور (8 حروف على الأقل)</span><input name="password" type="password" autocomplete="new-password" required minlength="8"></label>
             <button class="btn primary" type="submit">إنشاء الحساب</button>
           </form>

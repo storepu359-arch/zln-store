@@ -132,6 +132,36 @@ function normalizePhone(value) {
   return String(value || '').replace(/[^\d]/g, '');
 }
 
+/**
+ * wa.me number for a buyer's phone. The number is used exactly as the buyer
+ * typed it; a national number (leading 0) only gets the store's dialing code,
+ * which the owner sets in the admin. With no dialing code configured there is
+ * no safe link, so we return '' rather than guess a country.
+ */
+function phoneWaLink(phone, settings) {
+  const raw = String(phone || '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (raw.startsWith('+')) return digits;
+  if (digits.startsWith('00')) return digits.slice(2);
+  if (digits.startsWith('0')) {
+    const cc = String((settings && settings.countryCode) || '').replace(/\D/g, '');
+    return cc ? cc + digits.replace(/^0+/, '') : '';
+  }
+  return digits;
+}
+
+/** Telegram @username typed by a buyer. Optional, so bad input is dropped. */
+function normalizeTelegramHandle(value) {
+  const v = String(value == null ? '' : value)
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/^(t\.me|telegram\.me)\//i, '')
+    .replace(/^@/, '')
+    .replace(/\/+$/, '');
+  return /^[A-Za-z0-9_]{4,32}$/.test(v) ? v : '';
+}
+
 /** Settings that are safe to hand to the storefront. The owner's Telegram chat
  *  id and the bot's link state stay server-side. */
 function publicSettings(settings) {
@@ -259,6 +289,7 @@ function customerPublic(customer) {
     name: customer.name,
     email: customer.email,
     phone: customer.phone,
+    telegram: customer.telegram || '',
     createdAt: customer.createdAt,
   };
 }
@@ -363,6 +394,7 @@ async function apiRegister(ctx) {
   if (password.length < 8) throw bad('كلمة المرور لازم 8 حروف على الأقل');
   const phone = normalizePhone(ctx.body.phone || '');
   if (phone && (phone.length < 8 || phone.length > 15)) throw bad('رقم الموبايل غير صحيح');
+  const telegram = normalizeTelegramHandle(ctx.body.telegram);
   if (state.customers.some((c) => c.email.toLowerCase() === email)) {
     throw new HttpError(409, 'فيه حساب بالإيميل ده بالفعل. سجّل دخول.');
   }
@@ -371,6 +403,7 @@ async function apiRegister(ctx) {
     name,
     email,
     phone,
+    telegram,
     passwordHash: auth.hashPassword(password),
     createdAt: db.nowIso(),
     lastLoginAt: '',
@@ -430,6 +463,10 @@ function money(state, amount) {
   return s.currencyPosition === 'after' ? `${text} ${symbol}` : `${symbol}${text}`;
 }
 
+function orderWaLink(order) {
+  return phoneWaLink(order && order.phone, db.getState().settings);
+}
+
 function orderAlertText(order, req) {
   const state = db.getState();
   const lines = order.items.map((item) => `• ${telegram.escapeHtml(item.name)} × ${item.qty} — ${telegram.escapeHtml(money(state, item.price * item.qty))}`);
@@ -438,7 +475,10 @@ function orderAlertText(order, req) {
     `🛒 <b>طلب جديد</b> — <code>${telegram.escapeHtml(order.code)}</code>`,
     '',
     `👤 ${telegram.escapeHtml(order.customerName)}`,
-    `📱 ${telegram.escapeHtml(order.phone)}`,
+    orderWaLink(order)
+      ? `📱 <a href="https://wa.me/${telegram.escapeHtml(orderWaLink(order))}">${telegram.escapeHtml(order.phone)}</a>`
+      : `📱 ${telegram.escapeHtml(order.phone)}`,
+    order.telegram ? `✈️ <a href="https://t.me/${telegram.escapeHtml(order.telegram)}">@${telegram.escapeHtml(order.telegram)}</a>` : '',
     order.email ? `✉️ ${telegram.escapeHtml(order.email)}` : '',
     '',
     ...lines,
@@ -787,6 +827,7 @@ async function apiCreateOrder(ctx) {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('الإيميل غير صحيح');
   const address = str(body.address, 200, 'العنوان');
   const note = str(body.note, 600, 'الملاحظات');
+  const telegram = normalizeTelegramHandle(body.telegram);
 
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (!rawItems.length) throw bad('السلة فاضية');
@@ -834,6 +875,7 @@ async function apiCreateOrder(ctx) {
     customerId: buyer ? buyer.id : (accountForEmail ? accountForEmail.id : ''),
     customerName,
     phone,
+    telegram,
     email,
     address,
     note,
@@ -858,6 +900,11 @@ async function apiCreateOrder(ctx) {
     createdAt: db.nowIso(),
     updatedAt: db.nowIso(),
   };
+
+  const profile = buyer || accountForEmail;
+  if (profile && telegram && profile.telegram !== telegram) {
+    profile.telegram = telegram;
+  }
 
   for (const item of items) {
     const product = state.products.find((p) => p.id === item.productId);
@@ -955,6 +1002,8 @@ function adminOrder(order) {
   const { proof, ...rest } = order;
   return {
     ...rest,
+    telegram: order.telegram || '',
+    waLink: orderWaLink(order),
     hasProof: !!proof,
     proofUrl: proof ? `/api/admin/proofs/${order.id}` : '',
   };

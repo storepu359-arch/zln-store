@@ -49,9 +49,9 @@ function waLink(phone, countryCode) {
   if (!digits) return '';
   if (raw.startsWith('+')) return digits;
   if (digits.startsWith('00')) return digits.slice(2);
-  if (!cc) return '';
-  if (digits.startsWith('0')) return cc + digits.slice(1);
-  if (digits.length <= 11) return cc + digits;
+  // Only a national number (leading 0) gets the store's dialing code; anything
+  // else is used exactly as the buyer typed it.
+  if (digits.startsWith('0')) return cc ? cc + digits.replace(/^0+/, '') : '';
   return digits;
 }
 
@@ -447,11 +447,14 @@ function openOrder(id) {
     <div class="detail-grid">
       <div class="detail-item"><div class="k">العميل</div><div class="v">${esc(order.customerName)}</div></div>
       <div class="detail-item"><div class="k">الموبايل</div><div class="v">${(() => {
-        const link = waLink(order.phone, S.settings.countryCode);
+        const link = order.waLink || waLink(order.phone, S.settings.countryCode);
         return link
           ? `<a href="https://wa.me/${esc(link)}" target="_blank" rel="noopener">${esc(order.phone)} ↗</a>`
           : `<span>${esc(order.phone)}</span>`;
       })()}</div></div>
+      <div class="detail-item"><div class="k">تليجرام</div><div class="v">${order.telegram
+        ? `<a href="https://t.me/${esc(order.telegram)}" target="_blank" rel="noopener">@${esc(order.telegram)} ↗</a>`
+        : '—'}</div></div>
       <div class="detail-item"><div class="k">الإيميل</div><div class="v">${esc(order.email || '—')}</div></div>
       <div class="detail-item"><div class="k">العنوان</div><div class="v">${esc(order.address || '—')}</div></div>
       <div class="detail-item"><div class="k">طريقة الدفع</div><div class="v">${esc(order.paymentMethodName || '—')}</div></div>
@@ -793,7 +796,7 @@ function renderSettings() {
         <div class="form-grid">
           <label class="field"><span>رقم واتساب (بصيغة دولية بدون +)</span><input name="whatsapp" maxlength="15" value="${esc(s.whatsapp)}" placeholder="971501234567"></label>
           <label class="field"><span>اسم مستخدم تليجرام (بدون @)</span><input name="telegram" maxlength="32" value="${esc(s.telegram || '')}" placeholder="zlnstore"></label>
-          <label class="field"><span>كود الدولة لأرقام العملاء (مثال 971)</span><input name="countryCode" maxlength="4" inputmode="numeric" value="${esc(s.countryCode || '')}" placeholder="اختياري"></label>
+          <label class="field"><span>كود الدولة لأرقام العملاء (مثال 971) — بيتضاف بس للأرقام المحلية، ومحتاجه عشان لينك واتساب يشتغل في الطلبات</span><input name="countryCode" maxlength="4" inputmode="numeric" value="${esc(s.countryCode || '')}" placeholder="اختياري"></label>
           <label class="field"><span>رقم الهاتف المعروض</span><input name="phone" maxlength="40" value="${esc(s.phone)}"></label>
           <label class="field"><span>الإيميل</span><input name="email" type="email" maxlength="120" value="${esc(s.email)}"></label>
           <label class="field"><span>العنوان</span><input name="address" maxlength="200" value="${esc(s.address)}"></label>

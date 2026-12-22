@@ -107,6 +107,7 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
     body: JSON.stringify({
       customerName: 'أحمد تجريبي',
       phone: '01099998888',
+      telegram: '@ahmed_test',
       email: 'test@example.com',
       address: 'الإسكندرية',
       note: 'اختبار',
@@ -121,8 +122,28 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   ok('order starts pending payment', order.status === 'pending_payment');
   ok('order has readable code', /^ES-[A-Z0-9]{5}$/.test(order.code), order.code);
 
+
+
   const afterOrder = await call('/api/bootstrap');
   ok('stock decremented', afterOrder.data.products.find((p) => p.id === productA.id).stock === stockA - 2);
+
+  const withTg = await call('/api/admin/state', {}, cookie);
+  const savedOrder = (withTg.data.orders || []).find((o) => o.code === order.code);
+  ok('buyer telegram handle saved on the order', savedOrder && savedOrder.telegram === 'ahmed_test', savedOrder && savedOrder.telegram);
+  ok('no wa link for a local number until a dialing code is set', savedOrder && savedOrder.waLink === '', savedOrder && savedOrder.waLink);
+  const ccSave = await call('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ countryCode: '971' }) }, cookie);
+  ok('dialing code saved', ccSave.status === 200, ccSave.status);
+  const withCc = await call('/api/admin/state', {}, cookie);
+  const localOrder = (withCc.data.orders || []).find((o) => o.code === order.code);
+  ok('local number gets the store dialing code', localOrder && localOrder.waLink === '9711099998888', localOrder && localOrder.waLink);
+  const intl = await call('/api/orders', {
+    method: 'POST',
+    body: JSON.stringify({ customerName: 'دولي', phone: '+44 7700 900123', paymentMethodId: state.data.paymentMethods[0].id, proof: PROOF, items: [{ productId: productA.id, qty: 1 }] }),
+  });
+  ok('international order created', intl.status === 200, intl.data);
+  const withIntl = await call('/api/admin/state', {}, cookie);
+  const intlOrder = (withIntl.data.orders || []).find((o) => o.code === (intl.data.order && intl.data.order.code));
+  ok('international number is left exactly as typed', intlOrder && intlOrder.waLink === '447700900123', intlOrder && intlOrder.waLink);
 
   console.log('\n== payment proof privacy ==');
   const track = await call(`/api/orders/track?code=${order.code}&phone=01099998888`);
