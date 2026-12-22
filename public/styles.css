@@ -1043,11 +1043,16 @@ select option { background: #14161f; color: var(--text); }
 }
 .order-head b { font-size: 17px; letter-spacing: 1px; }
 .status-pill {
+  display: inline-block;
   padding: 5px 13px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 800;
   border: 1px solid transparent;
+  /* The label stays on one line: the pill grows with its text and the table
+     column widens instead of the words spilling out of the pill. */
+  white-space: nowrap;
+  max-width: 100%;
 }
 .status-pill.pending_payment { background: rgba(255, 176, 32, 0.14); color: #ffce7a; border-color: rgba(255, 176, 32, 0.4); }
 .status-pill.confirmed { background: rgba(34, 211, 238, 0.13); color: #7ee7f7; border-color: rgba(34, 211, 238, 0.4); }
