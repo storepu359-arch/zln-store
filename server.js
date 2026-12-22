@@ -354,7 +354,6 @@ function customerOrder(order) {
     statusLabel: STATUS_LABELS[order.status],
     items: order.items,
     subtotal: order.subtotal,
-    shipping: order.shipping,
     total: order.total,
     paymentMethodName: order.paymentMethodName,
     createdAt: order.createdAt,
@@ -802,7 +801,6 @@ function apiPublicOrder(ctx) {
       statusLabel: STATUS_LABELS[order.status],
       items: order.items,
       subtotal: order.subtotal,
-      shipping: order.shipping,
       total: order.total,
       paymentMethodName: order.paymentMethodName,
       customerName: order.customerName,
@@ -916,10 +914,7 @@ async function apiCreateOrder(ctx) {
   }
 
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const settings = state.settings;
-  let shipping = Number(settings.shippingFee) || 0;
-  const freeOver = Number(settings.freeShippingOver) || 0;
-  if (freeOver > 0 && subtotal >= freeOver) shipping = 0;
+  // Digital products: nothing ships, so an order is just its items.
 
   const buyer = currentCustomer(ctx);
   const accountForEmail = email
@@ -937,8 +932,7 @@ async function apiCreateOrder(ctx) {
     note,
     items,
     subtotal,
-    shipping,
-    total: subtotal + shipping,
+    total: subtotal,
     paymentMethodId: paymentMethod.id,
     paymentMethodName: paymentMethod.name,
     proof,
@@ -1001,7 +995,6 @@ function apiTrackOrder(ctx) {
       statusLabel: STATUS_LABELS[order.status],
       items: order.items,
       subtotal: order.subtotal,
-      shipping: order.shipping,
       total: order.total,
       paymentMethodName: order.paymentMethodName,
       createdAt: order.createdAt,
@@ -1365,9 +1358,13 @@ function apiUpdateSettings(ctx) {
   if (b.currency !== undefined) s.currency = requireStr(b.currency, 8, 'العملة', 1);
   if (b.currencyPosition !== undefined) s.currencyPosition = b.currencyPosition === 'after' ? 'after' : 'before';
   if (b.announcement !== undefined) s.announcement = str(b.announcement, 300, 'الشريط المتحرك');
+  if (b.announcementEn !== undefined) s.announcementEn = str(b.announcementEn, 300, 'Ticker (English)');
   if (b.heroBadge !== undefined) s.heroBadge = str(b.heroBadge, 60, 'شارة الهيرو');
+  if (b.heroBadgeEn !== undefined) s.heroBadgeEn = str(b.heroBadgeEn, 60, 'Hero badge (English)');
   if (b.heroTitle !== undefined) s.heroTitle = str(b.heroTitle, 120, 'عنوان الهيرو');
+  if (b.heroTitleEn !== undefined) s.heroTitleEn = str(b.heroTitleEn, 120, 'Hero title (English)');
   if (b.heroSub !== undefined) s.heroSub = str(b.heroSub, 300, 'نص الهيرو');
+  if (b.heroSubEn !== undefined) s.heroSubEn = str(b.heroSubEn, 300, 'Hero text (English)');
   if (b.heroCta !== undefined) s.heroCta = str(b.heroCta, 40, 'زر الهيرو');
   if (b.whatsapp !== undefined) s.whatsapp = normalizePhone(b.whatsapp).slice(0, 15);
   if (b.countryCode !== undefined) s.countryCode = normalizePhone(b.countryCode).slice(0, 4);
@@ -1376,9 +1373,10 @@ function apiUpdateSettings(ctx) {
   if (b.email !== undefined) s.email = str(b.email, 120, 'الإيميل');
   if (b.address !== undefined) s.address = str(b.address, 200, 'العنوان');
   if (b.workHours !== undefined) s.workHours = str(b.workHours, 120, 'مواعيد العمل');
-  if (b.shippingFee !== undefined) s.shippingFee = numberIn(b.shippingFee, 0, 100000, 'الشحن');
-  if (b.freeShippingOver !== undefined) s.freeShippingOver = numberIn(b.freeShippingOver, 0, 1000000, 'الشحن المجاني');
+  if (b.taglineEn !== undefined) s.taglineEn = str(b.taglineEn, 120, 'Tagline (English)');
+  if (b.heroCtaEn !== undefined) s.heroCtaEn = str(b.heroCtaEn, 40, 'Hero button (English)');
   if (b.orderNote !== undefined) s.orderNote = str(b.orderNote, 400, 'ملاحظة الطلب');
+  if (b.orderNoteEn !== undefined) s.orderNoteEn = str(b.orderNoteEn, 400, 'Order note (English)');
   if (b.showAdminLink !== undefined) s.showAdminLink = bool(b.showAdminLink);
   if (b.social && typeof b.social === 'object') {
     s.social = {

@@ -140,25 +140,25 @@ window.onLangChange = rerenderAll;
 function renderChrome() {
   const s = state.settings;
   const mark = (s.siteName || 'م').trim().charAt(0);
-  document.title = `${s.siteName || 'المتجر'} — ${s.tagline || t('doc.suffix')}`;
+  document.title = `${s.siteName || 'المتجر'} — ${pickLang(s, 'tagline') || t('doc.suffix')}`;
   $('#brandMark').textContent = mark;
   $('#brandName').textContent = s.siteName || 'المتجر';
   applyStaticText();
-  $('#brandTag').textContent = s.tagline || '';
+  $('#brandTag').textContent = pickLang(s, 'tagline');
   $('#footerMark').textContent = mark;
   $('#footerName').textContent = s.siteName || 'المتجر';
   $('#footerName2').textContent = s.siteName || 'المتجر';
-  $('#footerTag').textContent = s.tagline || '';
+  $('#footerTag').textContent = pickLang(s, 'tagline');
   $('#year').textContent = new Date().getFullYear();
 
-  $('#heroBadge').textContent = s.heroBadge || '';
-  $('#heroTitle').innerHTML = highlightHero(s.heroTitle || '');
-  $('#heroSub').textContent = s.heroSub || '';
-  $('#heroCta').textContent = s.heroCta || t('hero.ctaDefault');
-  $('#orderNoteText').textContent = s.orderNote || '';
+  $('#heroBadge').textContent = pickLang(s, 'heroBadge');
+  $('#heroTitle').innerHTML = highlightHero(pickLang(s, 'heroTitle'));
+  $('#heroSub').textContent = pickLang(s, 'heroSub');
+  $('#heroCta').textContent = pickLang(s, 'heroCta') || t('hero.ctaDefault');
+  $('#orderNoteText').textContent = pickLang(s, 'orderNote');
 
   const ticker = $('#ticker');
-  const parts = String(s.announcement || '').split('•').map((t) => t.trim()).filter(Boolean);
+  const parts = String(pickLang(s, 'announcement') || '').split('•').map((part) => part.trim()).filter(Boolean);
   if (parts.length) {
     const line = parts.map((p) => `<span>${esc(p)}</span>`).join('');
     $('#tickerTrack').innerHTML = line + line;
@@ -326,12 +326,9 @@ function cartSubtotal() {
   }, 0);
 }
 
-function shippingFor(subtotal) {
-  const fee = Number(state.settings.shippingFee) || 0;
-  const freeOver = Number(state.settings.freeShippingOver) || 0;
-  if (!fee) return 0;
-  if (freeOver > 0 && subtotal >= freeOver) return 0;
-  return fee;
+/** Nothing ships: the store sells digital products. */
+function shippingFor() {
+  return 0;
 }
 
 function addToCart(productId, qty = 1) {
@@ -478,7 +475,7 @@ function renderCheckout() {
     }
   }
   const subtotal = cartSubtotal();
-  const shipping = shippingFor(subtotal);
+  const shipping = 0;
   $('#summaryItems').innerHTML = state.cart.map((line) => {
     const p = productOf(line.productId);
     return `<div class="summary-item">
@@ -488,9 +485,7 @@ function renderCheckout() {
     </div>`;
   }).join('');
   $('#sumSubtotal').textContent = fmt(subtotal);
-  $('#sumShippingRow').hidden = !shipping && !(Number(state.settings.freeShippingOver) > 0);
-  $('#sumShipping').textContent = shipping ? fmt(shipping) : t('summary.free');
-  $('#sumTotal').textContent = fmt(subtotal + shipping);
+  $('#sumTotal').textContent = fmt(subtotal);
 
   $('#payList').innerHTML = state.paymentMethods.map((m) => `
     <label class="pay-option ${state.selectedPayment === m.id ? 'selected' : ''}">
@@ -540,7 +535,7 @@ function renderPayDetails() {
       <button class="copy-btn" type="button" data-copy="${esc(method.account || '')}">${esc(t('pay.copy'))}</button>
     </div>
     <p>${esc(method.instructions || '')}</p>
-    <p class="small muted">${esc(t('pay.amountDue'))} <b style="color:var(--gold)">${esc(fmt(cartSubtotal() + shippingFor(cartSubtotal())))}</b></p>`;
+    <p class="small muted">${esc(t('pay.amountDue'))} <b style="color:var(--gold)">${esc(fmt(cartSubtotal()))}</b></p>`;
 }
 
 function fileToDataUrl(file) {

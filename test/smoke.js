@@ -58,6 +58,8 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
   ok('products carry an English name', (boot.data.products[0] || {}).nameEn && boot.data.products[0].nameEn.length > 2, boot.data.products[0] && boot.data.products[0].nameEn);
   ok('categories carry an English name', (boot.data.categories[0] || {}).nameEn && boot.data.categories[0].nameEn.length > 2, boot.data.categories[0] && boot.data.categories[0].nameEn);
   ok('English description seeded', Boolean((boot.data.products[0] || {}).descriptionEn));
+  ok('English store copy seeded', Boolean(boot.data.settings.heroTitleEn && boot.data.settings.taglineEn), boot.data.settings.heroTitleEn);
+  ok('no shipping fee settings any more', boot.data.settings.shippingFee === undefined && boot.data.settings.freeShippingOver === undefined, Object.keys(boot.data.settings).filter((k) => /shipping/i.test(k)));
   const enError = await call('/api/auth/login', { method: 'POST', headers: { 'x-lang': 'en' }, body: JSON.stringify({ email: 'nobody@example.com', password: 'whatever1' }) });
   ok('errors come back in English when asked', enError.status === 401 && enError.data.error === 'Wrong email or password', enError.data);
   const arError = await call('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: 'nobody@example.com', password: 'whatever1' }) });
@@ -145,6 +147,9 @@ const PROOF = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 
   const afterOrder = await call('/api/bootstrap');
   ok('stock decremented', afterOrder.data.products.find((p) => p.id === productA.id).stock === stockA - 2);
+  const orderRecord = (await call('/api/admin/state', {}, cookie)).data.orders.find((o) => o.code === order.code);
+  ok('an order carries no shipping', orderRecord && orderRecord.shipping === undefined, orderRecord && orderRecord.shipping);
+  ok('order total is just the items', orderRecord && orderRecord.total === orderRecord.subtotal, orderRecord && [orderRecord.subtotal, orderRecord.total]);
 
   const enOrder = await call('/api/orders', {
     method: 'POST',

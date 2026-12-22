@@ -30,7 +30,7 @@ const TITLES = {
   products: ['المنتجات', 'أضف وعدّل وامسح منتجات المتجر'],
   categories: ['الأقسام', 'الأقسام الخمسة اللي تظهر في المتجر'],
   payments: ['طرق الدفع', 'الطرق اللي العميل بيختار منها ويحوّل عليها'],
-  settings: ['إعدادات المتجر', 'الاسم، الهيرو، التواصل، الشحن'],
+  settings: ['إعدادات المتجر', 'الاسم، الهيرو، التواصل، الطلبات'],
   admins: ['المشرفون', 'كل المشرفين عندهم نفس الصلاحيات'],
 };
 
@@ -472,7 +472,6 @@ function openOrder(id) {
         </tr>`).join('')}</tbody>
     </table></div>
     <div class="summary-row" style="margin-top:10px"><span>الإجمالي الفرعي</span><b>${esc(fmt(order.subtotal))}</b></div>
-    <div class="summary-row"><span>الشحن</span><b>${order.shipping ? esc(fmt(order.shipping)) : 'مجاني'}</b></div>
     <div class="summary-row total"><span>الإجمالي</span><b>${esc(fmt(order.total))}</b></div>
 
     <h3 style="font-size:14px;margin:18px 0 10px">إثبات الدفع</h3>
@@ -782,7 +781,9 @@ function renderSettings() {
             </select>
           </label>
           <label class="field span2"><span>وصف قصير (تحت الاسم)</span><input name="tagline" maxlength="120" value="${esc(s.tagline)}"></label>
+          <label class="field span2"><span>وصف قصير بالإنجليزي (اختياري)</span><input name="taglineEn" maxlength="120" value="${esc(s.taglineEn || '')}" placeholder="Short description in English"></label>
           <label class="field span2"><span>الشريط المتحرك أعلى الصفحة (افصل بين الجمل بـ •)</span><input name="announcement" maxlength="300" value="${esc(s.announcement)}"></label>
+          <label class="field span2"><span>الشريط المتحرك بالإنجليزي (اختياري)</span><input name="announcementEn" maxlength="300" value="${esc(s.announcementEn || '')}" placeholder="Ticker lines in English, separated by •"></label>
         </div>
       </div>
 
@@ -793,6 +794,10 @@ function renderSettings() {
           <label class="field"><span>نص زر التسوق</span><input name="heroCta" maxlength="40" value="${esc(s.heroCta)}"></label>
           <label class="field span2"><span>العنوان الرئيسي</span><input name="heroTitle" maxlength="120" value="${esc(s.heroTitle)}"></label>
           <label class="field span2"><span>النص التوضيحي</span><textarea name="heroSub" rows="2" maxlength="300">${esc(s.heroSub)}</textarea></label>
+          <label class="field"><span>شارة صغيرة بالإنجليزي (اختياري)</span><input name="heroBadgeEn" maxlength="60" value="${esc(s.heroBadgeEn || '')}" placeholder="Small badge in English"></label>
+          <label class="field"><span>نص زر التسوق بالإنجليزي (اختياري)</span><input name="heroCtaEn" maxlength="40" value="${esc(s.heroCtaEn || '')}" placeholder="Shop now"></label>
+          <label class="field span2"><span>العنوان الرئيسي بالإنجليزي (اختياري)</span><input name="heroTitleEn" maxlength="120" value="${esc(s.heroTitleEn || '')}" placeholder="Hero title in English"></label>
+          <label class="field span2"><span>النص التوضيحي بالإنجليزي (اختياري)</span><textarea name="heroSubEn" rows="2" maxlength="300" placeholder="Hero text in English">${esc(s.heroSubEn || '')}</textarea></label>
         </div>
       </div>
 
@@ -810,11 +815,10 @@ function renderSettings() {
       </div>
 
       <div class="panel-card">
-        <h2>الشحن والطلبات</h2>
+        <h2>الطلبات</h2>
         <div class="form-grid">
-          <label class="field"><span>سعر الشحن (0 = مجاني)</span><input name="shippingFee" type="number" min="0" step="1" value="${esc(s.shippingFee || 0)}"></label>
-          <label class="field"><span>شحن مجاني فوق مبلغ</span><input name="freeShippingOver" type="number" min="0" step="1" value="${esc(s.freeShippingOver || 0)}"></label>
           <label class="field span2"><span>ملاحظة تظهر تحت زر الطلب</span><textarea name="orderNote" rows="2" maxlength="400">${esc(s.orderNote)}</textarea></label>
+          <label class="field span2"><span>نفس الملاحظة بالإنجليزي (اختياري)</span><textarea name="orderNoteEn" rows="2" maxlength="400" placeholder="Order note in English">${esc(s.orderNoteEn || '')}</textarea></label>
           <label class="check span2"><input type="checkbox" name="showAdminLink" ${s.showAdminLink ? 'checked' : ''}> إظهار رابط لوحة التحكم في فوتر المتجر</label>
         </div>
       </div>
@@ -861,10 +865,16 @@ async function saveSettings(form) {
     currencyPosition: fd.get('currencyPosition'),
     tagline: fd.get('tagline'),
     announcement: fd.get('announcement'),
+    announcementEn: fd.get('announcementEn') || '',
     heroBadge: fd.get('heroBadge'),
+    heroBadgeEn: fd.get('heroBadgeEn') || '',
     heroCta: fd.get('heroCta'),
+    heroCtaEn: fd.get('heroCtaEn') || '',
+    taglineEn: fd.get('taglineEn') || '',
     heroTitle: fd.get('heroTitle'),
+    heroTitleEn: fd.get('heroTitleEn') || '',
     heroSub: fd.get('heroSub'),
+    heroSubEn: fd.get('heroSubEn') || '',
     whatsapp: fd.get('whatsapp'),
     countryCode: fd.get('countryCode'),
     telegram: fd.get('telegram'),
@@ -872,9 +882,8 @@ async function saveSettings(form) {
     email: fd.get('email'),
     address: fd.get('address'),
     workHours: fd.get('workHours'),
-    shippingFee: Number(fd.get('shippingFee')) || 0,
-    freeShippingOver: Number(fd.get('freeShippingOver')) || 0,
     orderNote: fd.get('orderNote'),
+    orderNoteEn: fd.get('orderNoteEn') || '',
     showAdminLink: fd.get('showAdminLink') === 'on',
   };
   const submit = form.querySelector('[type="submit"]');
