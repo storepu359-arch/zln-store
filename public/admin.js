@@ -179,8 +179,11 @@ async function refreshTelegramState() {
       const last = data.lastAlertAt
         ? `<div class="muted small">آخر إشعار: ${esc(data.lastAlertCode || '')} — ${esc(new Date(data.lastAlertAt).toLocaleString('ar-EG'))}</div>`
         : '<div class="muted small">لسه مفيش إشعار اتبعت من ساعة الربط.</div>';
+      const lastTest = data.lastTestAt
+        ? `<div class="muted small">آخر رسالة تجريبية: وصلت لـ ${esc(String(data.lastTestCount || 0))} وجهة — ${esc(new Date(data.lastTestAt).toLocaleString('ar-EG'))}</div>`
+        : '';
       box.className = 'tg-state ok';
-      box.innerHTML = `الشاتات المربوطة ✅${bot}${last}<ul class="tg-targets">${targets.map((t) => `
+      box.innerHTML = `الشاتات المربوطة ✅${bot}${last}${lastTest}<ul class="tg-targets">${targets.map((t) => `
         <li class="${t.enabled ? 'on' : 'off'}">
           <span>${t.type === 'group' ? '👥 جروب' : '👤 شات خاص'} — ${esc(t.title || t.id)}</span>
           <span class="tg-target-actions">

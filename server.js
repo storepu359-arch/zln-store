@@ -638,6 +638,8 @@ async function apiTelegramStatus(ctx) {
     lastAlertAt: s.telegramLastAlertAt || '',
     lastAlertCode: s.telegramLastAlertCode || '',
     lastAlertMessageId: s.telegramLastAlertMessageId || '',
+    lastTestAt: s.telegramLastTestAt || '',
+    lastTestCount: s.telegramLastTestCount || 0,
     webhook: info,
   };
 }
@@ -663,9 +665,14 @@ async function apiTelegramTest(ctx) {
   if (failed.length === results.length) {
     throw bad('تليجرام رفض الرسالة: ' + ((failed[0] && failed[0].description) || 'خطأ غير معروف'));
   }
+  const sentCount = results.length - failed.length;
+  const st = db.getState();
+  st.settings.telegramLastTestAt = db.nowIso();
+  st.settings.telegramLastTestCount = sentCount;
+  db.save();
   return {
     ok: true,
-    sent: results.length - failed.length,
+    sent: sentCount,
     failed: failed.length,
     messageId: (results[0] && results[0].result && results[0].result.message_id) || null,
   };
