@@ -1697,6 +1697,18 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
 
+  // Liveness probe for the external uptime monitor. Deliberately cheap: no
+  // session, no state read, no database round-trip, so pinging it every few
+  // minutes costs nothing and cannot be used to probe the store.
+  if (pathname === '/health') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({ ok: true, uptime: Math.round(process.uptime()) }));
+    return;
+  }
+
   const match = matchRoute(req.method, pathname);
 
   if (!match) {
