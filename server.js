@@ -1687,6 +1687,11 @@ function checkOrderRate(ip) {
 /* Server                                                              */
 /* ------------------------------------------------------------------ */
 
+// In-memory counters for the liveness route, so the store's own log stream
+// proves the external keep-alive checks are arriving.
+let healthPings = 0;
+let healthLastPing = null;
+
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -1701,11 +1706,21 @@ const server = http.createServer(async (req, res) => {
   // session, no state read, no database round-trip, so pinging it every few
   // minutes costs nothing and cannot be used to probe the store.
   if (pathname === '/health') {
+    healthPings += 1;
+    healthLastPing = new Date().toISOString();
+    // Logged so the host's own log stream shows each external check arriving,
+    // which is how the keep-alive monitor is verified from the server side.
+    console.log(`[health] ping #${healthPings} ${healthLastPing} uptime=${Math.round(process.uptime())}s`);
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    res.end(JSON.stringify({ ok: true, uptime: Math.round(process.uptime()) }));
+    res.end(JSON.stringify({
+      ok: true,
+      uptime: Math.round(process.uptime()),
+      pings: healthPings,
+      lastPing: healthLastPing,
+    }));
     return;
   }
 
