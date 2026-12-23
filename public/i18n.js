@@ -171,6 +171,8 @@
     'footer.admin': { ar: 'لوحة التحكم', en: 'Admin panel' },
     'footer.rights': { ar: 'كل الحقوق محفوظة.', en: 'All rights reserved.' },
     'footer.payNote': { ar: 'الدفع بيتم بتحويل يدوي وتأكيد من الإدارة.', en: 'Payment is by manual transfer, confirmed by the store.' },
+    'footer.credit': { ar: 'تصميم وتطوير: إسلام أحمد', en: 'Designed and built by Eslam Ahmed' },
+    'footer.creditCta': { ar: 'عايز متجر زيه؟', en: 'Want a store like this?' },
 
     'toast.loadFail': { ar: 'تعذر تحميل المتجر: {msg}', en: 'Could not load the store: {msg}' },
     'toast.added': { ar: 'تمت إضافة «{name}» للسلة', en: 'Added “{name}” to your cart' },
