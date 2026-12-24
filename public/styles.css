@@ -888,6 +888,50 @@ select option { background: #14161f; color: var(--text); }
   margin-bottom: 60px;
 }
 .form-card { display: flex; flex-direction: column; gap: 16px; }
+
+/* ------------------- ordering paused (demo notice) ---------------------- */
+.demo-pause {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 26px;
+}
+.demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  border: 1px solid rgba(124, 92, 255, 0.35);
+  color: #cbbfff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.demo-line {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.8;
+  color: var(--text);
+}
+.demo-line-en {
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.demo-wa {
+  background: #25d366;
+  color: #04331a;
+  border-color: transparent;
+  box-shadow: 0 12px 26px rgba(37, 211, 102, 0.28);
+}
+.demo-wa:hover { background: #20c05c; color: #04331a; }
+@media (max-width: 560px) {
+  .demo-pause { padding: 20px; }
+  .demo-line { font-size: 15.5px; }
+}
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 12.5px; font-weight: 700; color: #c3c9dd; }

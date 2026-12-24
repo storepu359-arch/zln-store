@@ -140,7 +140,15 @@
           </div>
         </div>
         <div class="checkout-grid">
-          <form class="card form-card" id="checkoutForm" novalidate>
+          <!-- Ordering is paused while the store runs as a demo: the order form
+               stays in the page but is hidden, and this notice takes its place. -->
+          <div class="card demo-pause" id="demoPauseCard">
+            <span class="demo-badge" data-i18n="demo.badge">نسخة تجريبية</span>
+            <p class="demo-line" lang="ar" dir="rtl">دي نسخة تجريبية من المتجر، والطلب أونلاين متوقف مؤقتًا. عايز تطلب؟ كلّمنا على واتساب.</p>
+            <p class="demo-line demo-line-en" lang="en" dir="ltr">This is a demo version of the store and online ordering is paused. To order, message us on WhatsApp.</p>
+            <a class="btn lg full demo-wa" id="demoWaBtn" href="#" target="_blank" rel="noopener" data-i18n="demo.cta">اطلب على واتساب</a>
+          </div>
+          <form class="card form-card" id="checkoutForm" novalidate hidden>
             <div class="field-grid">
               <label class="field">
                 <span data-i18n="field.name">الاسم</span>

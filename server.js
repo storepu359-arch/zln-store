@@ -21,6 +21,15 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 12 * 1024 * 1024; // 12 MB (proof screenshots arrive as base64)
 
+/**
+ * Ordering switch. While the store runs as a demo the buyer can browse, add to
+ * a cart and follow an existing order, but no new order can be placed. Flip to
+ * false (or run with ORDERING_PAUSED=false) to open ordering again; the checkout
+ * notice in the UI follows the same constant through /api/bootstrap.
+ */
+const ORDERING_PAUSED = String(process.env.ORDERING_PAUSED || 'true') !== 'false';
+const ORDERING_PAUSED_MSG = 'الطلب الأونلاين متوقف مؤقتًا: المتجر ده نسخة تجريبية. كلّمنا على واتساب عشان تطلب.';
+
 const STATUSES = ['pending_payment', 'confirmed', 'shipped', 'delivered', 'rejected', 'canceled'];
 const STATUS_LABELS = {
   pending_payment: 'بانتظار تأكيد الدفع',
@@ -141,6 +150,7 @@ const ERROR_EN = {
   'محاولات كتير غلط. استنى 15 دقيقة وحاول تاني.': 'Too many wrong attempts. Wait 15 minutes and try again.',
   'طلبات كتير من نفس الجهاز. حاول بعد شوية.': 'Too many orders from this device. Try again shortly.',
   'حصل خطأ غير متوقع': 'Something unexpected went wrong',
+  'الطلب الأونلاين متوقف مؤقتًا: المتجر ده نسخة تجريبية. كلّمنا على واتساب عشان تطلب.': 'Online ordering is paused: this store is a demo version. Message us on WhatsApp to order.',
   'الطلب مش موجود': 'Order not found',
 };
 
@@ -862,10 +872,12 @@ function apiBootstrap(ctx) {
     categories,
     products,
     paymentMethods,
+    orderingPaused: ORDERING_PAUSED,
   };
 }
 
 async function apiCreateOrder(ctx) {
+  if (ORDERING_PAUSED) throw forbidden(ORDERING_PAUSED_MSG);
   const state = db.getState();
   const body = ctx.body || {};
 

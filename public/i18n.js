@@ -99,7 +99,10 @@
     'field.passwordNew': { ar: 'كلمة المرور (8 حروف على الأقل)', en: 'Password (at least 8 characters)' },
 
     'checkout.title': { ar: 'إتمام الطلب', en: 'Checkout' },
-    'checkout.sub': { ar: 'اكتب بياناتك، اختار طريقة الدفع، وارفع صورة التحويل.', en: 'Enter your details, choose a payment method and upload your transfer screenshot.' },
+    'checkout.sub': { ar: 'راجع اللي في سلتك. الطلب الأونلاين متوقف مؤقتًا في النسخة التجريبية.', en: 'Review what is in your cart. Online ordering is paused in this demo version.' },
+    'demo.badge': { ar: 'نسخة تجريبية', en: 'Demo version' },
+    'demo.cta': { ar: 'اطلب على واتساب', en: 'Order on WhatsApp' },
+    'demo.waText': { ar: 'مرحبًا، عايز أطلب من', en: 'Hello, I would like to order from' },
     'checkout.submit': { ar: 'تأكيد الطلب', en: 'Place order' },
     'checkout.sending': { ar: 'بنرسل الطلب…', en: 'Sending…' },
     'pay.title': { ar: 'طريقة الدفع', en: 'Payment method' },

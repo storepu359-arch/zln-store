@@ -22,7 +22,11 @@ const state = {
   customerOrders: [],
   modalProduct: null,
   modalQty: 1,
+  orderingPaused: false,
 };
+
+/** Number for the paused-ordering WhatsApp button when the store has none set. */
+const FALLBACK_WA_NUMBER = '201275027505';
 
 const CART_KEY = 'store_cart_v1';
 const LAST_ORDER_KEY = 'store_last_order_v1';
@@ -90,6 +94,7 @@ async function boot() {
     state.categories = data.categories || [];
     state.products = data.products || [];
     state.paymentMethods = data.paymentMethods || [];
+    state.orderingPaused = data.orderingPaused === true;
   } catch (err) {
     toast(t('toast.loadFail', { msg: err.message }), 'err');
     return;
@@ -180,6 +185,12 @@ function renderChrome() {
   if (contactCol) contactCol.hidden = contact.length === 0;
 
   $('#footerAdminLi').hidden = !s.showAdminLink;
+  const demoWa = $('#demoWaBtn');
+  if (demoWa) {
+    const number = String(s.whatsapp || '').replace(/[^0-9]/g, '') || FALLBACK_WA_NUMBER;
+    demoWa.href = `https://wa.me/${number}?text=${encodeURIComponent(t('demo.waText') + ' ' + (s.siteName || ''))}`;
+  }
+
   const wa = $('#waFab');
   if (s.whatsapp) {
     wa.href = `https://wa.me/${s.whatsapp}?text=${encodeURIComponent(t('contact.whatsappText') + ' ' + (s.siteName || 'المتجر'))}`;
@@ -461,6 +472,7 @@ function renderCheckout() {
     location.hash = '#/';
     return;
   }
+  applyOrderingState();
   if (state.customer) {
     const form = $('#checkoutForm');
     if (form) {
@@ -521,6 +533,18 @@ function renderCheckout() {
   const placeBtn = $('#placeOrderBtn');
   if (placeBtn) placeBtn.disabled = noPayments || short.length > 0;
   renderPayDetails();
+}
+
+/**
+ * Ordering is paused while the store runs as a demo: the checkout shows the
+ * notice with the WhatsApp button in place of the order form.
+ */
+function applyOrderingState() {
+  const card = $('#demoPauseCard');
+  const form = $('#checkoutForm');
+  if (!card || !form) return;
+  card.hidden = !state.orderingPaused;
+  form.hidden = state.orderingPaused;
 }
 
 function renderPayDetails() {
